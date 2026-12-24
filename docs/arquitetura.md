@@ -111,6 +111,7 @@ O contrato foi conferido na [documentação oficial do FreshRSS](https://freshrs
 ## Limitações conhecidas
 
 - Sem atualização automática/periódica; sem OPML; sem edição de pastas/labels na UI; sem estrelas; sem FTS5; sem armazenamento de tema.
-- Sem validação real com credenciais FreshRSS; sem builds mobile/web gerados.
+- Sem validação real de operações de escrita no FreshRSS (`quickadd`, `unsubscribe`, `edit-tag`, `mark-all-as-read`); a validação real de 24/12/2026 foi somente leitura (login, token, 23 assinaturas e artigos), e as escritas usam testes com mocks.
+- Sem builds mobile/web gerados.
 - O bloqueio de rede privada não cobre DNS rebinding (o hostname é re-resolvido pelo `httpx` ao conectar).
 - O modo servidor exige que a instância seja alcançável pela máquina (HTTPS/Tailscale ou túnel); não há verificação de certificado customizada além do padrão do `httpx`.

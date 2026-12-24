@@ -62,7 +62,7 @@
   - **WyrmRSS (AGPL-3.0), Oxidize (AGPL-3.0):** agregadores completos em Rust/React; adotá-los duplicaria servidor e dados do FreshRSS e traria licença AGPL para dentro do app, sem necessidade.
   - **Fever API do FreshRSS:** menos completa que a Google Reader para escrita/streams; a Google Reader já cobre leitura, assinatura e marcação.
   - **Newsboat (MIT), Vienna RSS (Apache-2.0), Ultra RSS Reader (MIT), Turbo Reader (MIT):** referências de produto/leitura (offline, teclado, sincronização FreshRSS), não bibliotecas Python reaproveitáveis. Não copiamos código; os padrões adotados foram: leitura local-first, sincronização explícita com FreshRSS, foco em desempenho/limites e interface limpa.
-- **Validação:** testes do cliente/backend usam `httpx.MockTransport` e cliente falso; a autenticação real no servidor do usuário **não** foi validada (senha de API desconhecida).
+- **Validação real (24/12/2026, somente leitura):** com credencial fornecida pelo usuário via túnel SSH local (senha apenas em memória/variável de ambiente, nunca em arquivo), o `FreshRssClient` real autenticou, obteve token de escrita, listou 23 assinaturas e retornou 100 artigos (limite padrão `max_items=100`), e o `FreshRssBackend.refresh()` concluiu sem erros. O fluxo do diálogo **Servidor** no `RssApp` também conectou com o cliente real e não gravou a senha no SQLite. **Não foram executadas operações de escrita** (`quickadd`, `unsubscribe`, `edit-tag`, `mark-all-as-read`) no servidor real, para preservar o estado remoto; elas seguem validadas somente com `httpx.MockTransport` e cliente falso.
 
 ### 7. Ferramentas de desenvolvimento (adotadas)
 

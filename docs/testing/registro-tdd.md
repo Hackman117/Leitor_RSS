@@ -76,5 +76,16 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 ## Limitações da validação
 
 - A UI não foi aberta em janela real neste ambiente; a validação é pela árvore Flet com `FakePage` (sem host Flutter). Um smoke manual em desktop e mobile é recomendado antes de release.
-- Autenticação real no FreshRSS não foi validada (senha de API desconhecida); contrato conferido em documentação/fonte oficial e testes com `MockTransport`.
-- Builds `flet build` para APK/IPA/web não foram executados (dependem de Flutter/Android SDK/Xcode).
+
+## Validação real somente leitura — 24/12/2026
+
+- **Ambiente:** servidor FreshRSS do usuário acessado por túnel SSH local (`127.0.0.1:18080` → `127.0.0.1:8080` no servidor), com `FreshRssClient`/`FreshRssBackend` reais e `http://127.0.0.1:18080/api/greader.php` (HTTP permitido em loopback).
+- **Cuidados:** a senha de API foi passada apenas por variável de ambiente para um script temporário fora do repositório, que foi removido ao final; nenhuma senha/token foi impresso ou gravado em arquivo, SQLite, doc ou log. Nenhuma operação de escrita foi chamada.
+- **Resultados observados:**
+  - `login_ok=True`, `token_ok=True` (GET do token de escrita, sem alteração de dados);
+  - `list_subscriptions()` → **23 assinaturas**;
+  - `fetch_articles()` → **100 artigos** (limite padrão `max_items=100`);
+  - `FreshRssBackend.refresh()` → 23 fontes, 100 artigos no cache, 0 erros;
+  - fluxo do diálogo **Servidor** no `RssApp` com o cliente real: conectou, fechou o diálogo, exibiu **Servidor FreshRSS** e a mensagem de atualização; `server_url` e `server_username` persistidos, `server_password=None` e bytes da senha ausentes do SQLite.
+- **Não validado em ambiente real:** `quickadd`, `unsubscribe`, `edit-tag` e `mark-all-as-read` (escrita). Continuam cobertos por `httpx.MockTransport` e cliente falso.
+- **Observação:** o retorno de 100 artigos atingiu o limite padrão de `fetch_articles(max_items=100)`; não foi feita paginação nem tentativa de buscar mais itens além desse limite.

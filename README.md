@@ -64,7 +64,7 @@ Os dados ficam no SQLite local. Nenhum servidor é necessário.
 
 Regras do modo servidor:
 
-- A URL do servidor precisa ser **HTTPS**; `http://` só é aceito em `localhost`, `127.0.0.1` e `::1`.
+- A URL do servidor precisa ser **HTTPS**; `http://` só é aceito em `localhost`, `127.0.0.1` e `::1`. Sem Tailscale/túnel permanente, é possível abrir um túnel SSH local (ex.: redirecionando uma porta local para a porta do FreshRSS no servidor) e conectar em `http://127.0.0.1:<porta>/api/greader.php`.
 - Apenas `server_url` (canonical `.../api/greader.php`) e `server_username` são persistidos no SQLite, na tabela `app_settings`. A senha nunca é salva: ao reabrir o diálogo, o campo de senha aparece vazio.
 - Ao conectar, o app preenche a lista a partir do servidor. Adicionar uma fonte usa `subscription/quickadd` e exige que ela apareça na lista de assinaturas; remover usa `subscription/edit` (`ac=unsubscribe`); marcar/desmarcar usa `edit-tag`; marcar tudo como lido usa `mark-all-as-read` com timestamp em nanossegundos.
 
@@ -144,7 +144,8 @@ Nenhum código de terceiros foi copiado para este repositório.
 
 ## Limitações e próximos passos
 
-- **Integração real com FreshRSS autenticada não foi validada**: os testes do modo servidor usam `httpx.MockTransport` e clientes falsos; a instância do usuário foi apenas inspecionada em leitura (endpoint `/api/greader.php` responde HTTP 200), sem credenciais de API reais. Para validar, informe a URL HTTPS/Tailscale, usuário e senha de API no diálogo **Servidor**.
+- **Integração real com FreshRSS (somente leitura) validada em 24/12/2026:** por túnel SSH local e sem persistir credenciais, o cliente real autenticou (`ClientLogin`), obteve o token de escrita, listou **23 assinaturas** e buscou artigos (`fetch_articles` retornou 100 itens, limite padrão da chamada), com 0 erros no `refresh()`. O diálogo **Servidor** do app conectou com o cliente real, exibiu o selo **Servidor FreshRSS**, fechou o diálogo e gravou apenas `server_url`/`server_username` no SQLite (senha ausente do arquivo). As operações de **escrita** no servidor real (`quickadd`, `unsubscribe`, `edit-tag`, `mark-all-as-read`) **não** foram executadas para não alterar dados remotos; essas continuam cobertas apenas por `httpx.MockTransport` e cliente falso.
+- **Credenciais:** a senha de API usada nessa validação não está neste repositório nem em arquivos/documentação; o app mantém a senha apenas em memória.
 - **Builds mobile/web não gerados**: o código é Flet único e o layout compacto está coberto por testes de interação, mas o empacotamento depende de Flutter/Android SDK/Xcode nesta máquina.
 - Recursos ainda não implementados: atualização automática periódica, importação/exportação OPML, pastas/labels editáveis na UI, estrelas/favoritos, busca full-text offline (FTS5) e leitura do conteúdo completo do artigo.
 - O tema (claro/escuro) é aplicado em memória; a preferência ainda não é persistida entre sessões.
