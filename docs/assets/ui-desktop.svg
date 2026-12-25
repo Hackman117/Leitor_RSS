@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="840" viewBox="0 0 1280 840" role="img" aria-labelledby="title desc">
+  <title id="title">Interface desktop do Leitor RSS</title>
+  <desc id="desc">Representação ilustrativa do layout desktop em três painéis (Fontes, Artigos e Leitura), com dados fictícios.</desc>
+  <defs>
+    <symbol id="i-rss" viewBox="0 0 24 24">
+      <path d="M6.18 15.64a2.18 2.18 0 0 1 2.18 2.18C8.36 19 7.38 20 6.18 20 5 20 4 19 4 17.82a2.18 2.18 0 0 1 2.18-2.18M4 4.44A15.56 15.56 0 0 1 19.56 20h-2.83A12.73 12.73 0 0 0 4 7.27V4.44m0 5.66a9.9 9.9 0 0 1 9.9 9.9h-2.83A7.07 7.07 0 0 0 4 12.93V10.1z"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24">
+      <path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+    </symbol>
+    <symbol id="i-done-all" viewBox="0 0 24 24">
+      <path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.42zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/>
+    </symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24">
+      <path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24">
+      <path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/>
+    </symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24">
+      <path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/>
+    </symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24">
+      <path d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24">
+      <path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
+    </symbol>
+    <symbol id="i-star" viewBox="0 0 24 24">
+      <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
+    </symbol>
+    <symbol id="i-star-border" viewBox="0 0 24 24">
+      <path d="M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z"/>
+    </symbol>
+    <symbol id="i-open" viewBox="0 0 24 24">
+      <path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/>
+    </symbol>
+    <linearGradient id="space" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#141B3C"/>
+      <stop offset="0.55" stop-color="#2E2A67"/>
+      <stop offset="1" stop-color="#7546A8"/>
+    </linearGradient>
+    <linearGradient id="rocket" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C9D2FF"/>
+    </linearGradient>
+    <filter id="panel-shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#3B2F63" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="840" fill="#F7F3FC"/>
+
+  <!-- Cabeçalho -->
+  <rect x="24" y="18" width="38" height="38" rx="10" fill="#4F46A5"/>
+  <use href="#i-rss" x="31" y="25" width="24" height="24" fill="#FFFFFF"/>
+  <text x="74" y="45" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="26" font-weight="700" fill="#1D1B20">Leitor RSS</text>
+
+  <rect x="982" y="22" width="274" height="32" rx="16" fill="#E8DEF8"/>
+  <text x="1119" y="43" text-anchor="middle" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" font-weight="600" fill="#33265C">Modo local (sem servidor)</text>
+
+  <!-- Ações -->
+  <rect x="24" y="72" width="128" height="40" rx="20" fill="#FEFBFF" stroke="#79747E" stroke-width="1.5"/>
+  <use href="#i-refresh" x="40" y="82" width="20" height="20" fill="#49454F"/>
+  <text x="66" y="98" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" font-weight="600" fill="#49454F">Atualizar</text>
+
+  <rect x="162" y="72" width="210" height="40" rx="20" fill="#FEFBFF" stroke="#79747E" stroke-width="1.5"/>
+  <use href="#i-done-all" x="178" y="82" width="20" height="20" fill="#49454F"/>
+  <text x="204" y="98" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" font-weight="600" fill="#49454F">Marcar tudo como lido</text>
+
+  <rect x="382" y="72" width="132" height="40" rx="20" fill="#4F46A5"/>
+  <use href="#i-cloud" x="398" y="82" width="20" height="20" fill="#FFFFFF"/>
+  <text x="424" y="98" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" font-weight="600" fill="#FFFFFF">Servidor</text>
+
+  <rect x="524" y="72" width="40" height="40" rx="20" fill="#FEFBFF" stroke="#79747E" stroke-width="1.5"/>
+  <use href="#i-moon" x="534" y="82" width="20" height="20" fill="#49454F"/>
+
+  <!-- Status -->
+  <rect x="24" y="126" width="1232" height="36" rx="8" fill="#E9E4F2"/>
+  <text x="40" y="149" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" fill="#49454F">Atualizado: 2 novos artigos.</text>
+
+  <!-- Painel Fontes -->
+  <rect x="24" y="176" width="300" height="640" rx="14" fill="#ECE6F0" stroke="#D9D2E3" filter="url(#panel-shadow)"/>
+  <text x="40" y="207" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="16" font-weight="700" fill="#1D1B20">Fontes</text>
+
+  <rect x="40" y="224" width="166" height="44" rx="8" fill="#FEFBFF" stroke="#CAC4D0"/>
+  <text x="52" y="240" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="11" fill="#49454F">URL do feed</text>
+  <text x="52" y="257" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="11" fill="#79747E">https://exemplo.com/rss</text>
+  <rect x="214" y="226" width="94" height="40" rx="20" fill="#4F46A5"/>
+  <text x="261" y="251" text-anchor="middle" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="13" font-weight="600" fill="#FFFFFF">Adicionar</text>
+
+  <rect x="36" y="288" width="276" height="54" rx="10" fill="#E8DEF8"/>
+  <use href="#i-folder" x="48" y="304" width="20" height="20" fill="#4F46A5"/>
+  <text x="78" y="311" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" font-weight="600" fill="#1D1B20">Todas as fontes</text>
+  <text x="78" y="328" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="11" fill="#49454F">Não lidos: 3</text>
+
+  <rect x="36" y="350" width="276" height="54" rx="10" fill="#F7F3FB"/>
+  <use href="#i-rss" x="48" y="366" width="18" height="18" fill="#6750A4"/>
+  <text x="78" y="373" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" fill="#1D1B20">Ciência Hoje</text>
+  <text x="78" y="390" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="11" fill="#49454F">Não lidos: 2</text>
+  <use href="#i-delete" x="282" y="366" width="18" height="18" fill="#79747E"/>
+
+  <rect x="36" y="408" width="276" height="54" rx="10" fill="#F7F3FB"/>
+  <use href="#i-rss" x="48" y="424" width="18" height="18" fill="#6750A4"/>
+  <text x="78" y="431" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" fill="#1D1B20">Futuro Aberto</text>
+  <text x="78" y="448" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="11" fill="#49454F">Não lidos: 1</text>
+  <use href="#i-delete" x="282" y="424" width="18" height="18" fill="#79747E"/>
+
+  <!-- Painel Artigos -->
+  <rect x="336" y="176" width="436" height="640" rx="14" fill="#ECE6F0" stroke="#D9D2E3" filter="url(#panel-shadow)"/>
+  <text x="352" y="207" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="16" font-weight="700" fill="#1D1B20">Artigos</text>
+
+  <rect x="352" y="224" width="404" height="44" rx="8" fill="#FEFBFF" stroke="#CAC4D0"/>
+  <use href="#i-search" x="364" y="237" width="18" height="18" fill="#49454F"/>
+  <text x="392" y="240" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="11" fill="#49454F">Buscar</text>
+  <text x="392" y="257" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="11" fill="#79747E">Título, resumo ou tema</text>
+
+  <rect x="352" y="281" width="16" height="16" rx="3" fill="none" stroke="#49454F" stroke-width="1.5"/>
+  <text x="376" y="294" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="13" fill="#1D1B20">Somente não lidos</text>
+  <rect x="520" y="281" width="16" height="16" rx="3" fill="none" stroke="#49454F" stroke-width="1.5"/>
+  <text x="544" y="294" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="13" fill="#1D1B20">Somente favoritos</text>
+
+  <!-- Artigo 1 selecionado e favorito -->
+  <rect x="352" y="314" width="404" height="80" rx="10" fill="#E8DEF8"/>
+  <circle cx="374" cy="344" r="5" fill="#4F46A5"/>
+  <text x="394" y="340" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#1D1B20">Foguete reutilizável testado</text>
+  <text x="394" y="360" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="10.5" fill="#49454F">Ciência Hoje • 24/12/2026 12:00 UTC • Não lido</text>
+  <use href="#i-star" x="734" y="342" width="20" height="20" fill="#D89B00"/>
+
+  <!-- Artigo 2 -->
+  <rect x="352" y="402" width="404" height="80" rx="10" fill="#F7F3FB"/>
+  <circle cx="374" cy="432" r="5" fill="#4F46A5"/>
+  <text x="394" y="428" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#1D1B20">Robótica na indústria</text>
+  <text x="394" y="448" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="10.5" fill="#49454F">Ciência Hoje • 24/12/2026 11:00 UTC • Não lido</text>
+  <use href="#i-star-border" x="734" y="430" width="20" height="20" fill="#79747E"/>
+
+  <!-- Artigo 3 -->
+  <rect x="352" y="490" width="404" height="80" rx="10" fill="#F7F3FB"/>
+  <circle cx="374" cy="520" r="6" fill="none" stroke="#79747E" stroke-width="1.6"/>
+  <path d="M371 520l2.2 2.2 4-4.2" fill="none" stroke="#79747E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="394" y="516" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" fill="#49454F">Energia solar bate recorde</text>
+  <text x="394" y="536" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="10.5" fill="#79747E">Futuro Aberto • 24/12/2026 09:30 UTC • Lido</text>
+  <use href="#i-star-border" x="734" y="518" width="20" height="20" fill="#79747E"/>
+
+  <!-- Artigo 4 -->
+  <rect x="352" y="578" width="404" height="80" rx="10" fill="#F7F3FB"/>
+  <circle cx="374" cy="608" r="6" fill="none" stroke="#79747E" stroke-width="1.6"/>
+  <path d="M371 608l2.2 2.2 4-4.2" fill="none" stroke="#79747E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="394" y="604" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" fill="#49454F">Mercado de tecnologia</text>
+  <text x="394" y="624" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="10.5" fill="#79747E">Futuro Aberto • 23/12/2026 18:00 UTC • Lido</text>
+  <use href="#i-star-border" x="734" y="606" width="20" height="20" fill="#79747E"/>
+
+  <!-- Painel Leitura -->
+  <rect x="784" y="176" width="472" height="640" rx="14" fill="#ECE6F0" stroke="#D9D2E3" filter="url(#panel-shadow)"/>
+  <text x="800" y="207" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="16" font-weight="700" fill="#1D1B20">Leitura</text>
+
+  <text x="800" y="242" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="22" font-weight="700" fill="#1D1B20">Foguete reutilizável testado</text>
+  <text x="800" y="264" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="12" fill="#49454F">Ciência Hoje • 24/12/2026 12:00 UTC</text>
+  <text x="800" y="286" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#1D1B20">Não lido</text>
+  <text x="800" y="304" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="12" font-weight="600" fill="#8A5A00">Favorito</text>
+  <text x="800" y="324" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="12" fill="#1D1B20">Temas: Espaço, Engenharia</text>
+
+  <clipPath id="cover-clip">
+    <rect x="800" y="338" width="440" height="180" rx="10"/>
+  </clipPath>
+  <g clip-path="url(#cover-clip)">
+    <rect x="800" y="338" width="440" height="180" fill="url(#space)"/>
+    <circle cx="864" cy="384" r="1.6" fill="#FFFFFF" opacity="0.85"/>
+    <circle cx="934" cy="362" r="1.2" fill="#FFFFFF" opacity="0.6"/>
+    <circle cx="1004" cy="394" r="1.5" fill="#FFFFFF" opacity="0.75"/>
+    <circle cx="1092" cy="364" r="1.4" fill="#FFFFFF" opacity="0.7"/>
+    <circle cx="1178" cy="390" r="1.8" fill="#FFFFFF" opacity="0.85"/>
+    <circle cx="1120" cy="452" r="1.2" fill="#FFFFFF" opacity="0.55"/>
+    <circle cx="862" cy="448" r="1.3" fill="#FFFFFF" opacity="0.6"/>
+    <circle cx="1170" cy="480" r="9" fill="#C9A7FF" opacity="0.85"/>
+    <ellipse cx="1170" cy="480" rx="16" ry="4" fill="none" stroke="#E7D6FF" stroke-width="1.4" opacity="0.9" transform="rotate(-18 1170 480)"/>
+    <ellipse cx="968" cy="512" rx="132" ry="16" fill="#1B1740" opacity="0.55"/>
+    <path d="M1056 402c20-26 43-38 63-39-2 21-13 44-38 65l-25-26z" fill="url(#rocket)"/>
+    <path d="M1056 402l-17 7 10-24 7 17z" fill="#B7C3FF"/>
+    <path d="M1081 428l7 17 17-10-24-7z" fill="#B7C3FF"/>
+    <circle cx="1082" cy="415" r="9" fill="#4F46A5" stroke="#FFFFFF" stroke-width="2"/>
+    <path d="M1082 424c8 11 12 23 13 35-14-5-25-12-33-20 6-4 12-10 20-15z" fill="#FFB347" opacity="0.95"/>
+    <path d="M1078 431c4 6 6 12 7 18-8-3-14-7-19-12 3-2 7-4 12-6z" fill="#FFE08A"/>
+  </g>
+
+  <text x="800" y="548" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" fill="#1D1B20">Um foguete reutilizável completou o teste de pouso e voltou a</text>
+  <text x="800" y="569" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="14" fill="#1D1B20">ser preparado para uma nova missão científica.</text>
+
+  <rect x="800" y="594" width="164" height="42" rx="21" fill="#4F46A5"/>
+  <text x="882" y="620" text-anchor="middle" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="13" font-weight="600" fill="#FFFFFF">Marcar como lido</text>
+
+  <rect x="976" y="594" width="196" height="42" rx="21" fill="#FEFBFF" stroke="#79747E" stroke-width="1.5"/>
+  <use href="#i-star" x="990" y="606" width="18" height="18" fill="#D89B00"/>
+  <text x="1014" y="620" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="13" font-weight="600" fill="#1D1B20">Remover dos favoritos</text>
+
+  <rect x="800" y="648" width="126" height="42" rx="21" fill="#FEFBFF" stroke="#79747E" stroke-width="1.5"/>
+  <use href="#i-open" x="814" y="660" width="18" height="18" fill="#49454F"/>
+  <text x="838" y="674" font-family="Segoe UI, Roboto, Arial, sans-serif" font-size="13" font-weight="600" fill="#49454F">Abrir link</text>
+</svg>
