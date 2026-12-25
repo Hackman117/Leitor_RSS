@@ -32,17 +32,17 @@ Integrações externas (HTTP de feeds, API FreshRSS) são testadas primeiro **se
 3. **Integração:** verificar argumentos enviados ao backend/fábrica/URL e atualização da tela após sucesso.
 4. **Falha:** simular rejeição, resposta vazia/inválida, erro HTTP, timeout, autenticação recusada; verificar mensagem útil, estado consistente e possibilidade de continuar.
 5. **Limites e ramos:** entradas vazias/inválidas, duplicata, URL com credenciais/porta inválida, redirecionamentos (incluindo excesso e redirecionamento inválido), resposta acima do limite de bytes, content-type bloqueado, listas vazias, seleção removida, reconexão e modo local sem cliente.
-6. **Persistência/segurança:** verificar que só `server_url` e `server_username` são gravados, que a senha não existe no SQLite (checagem de bytes do arquivo) e que migrações preservam dados.
+6. **Persistência/segurança:** verificar que só `server_url` e `server_username` (e a preferência não sensível `theme_mode`) são gravados, que a senha não existe no SQLite (checagem de bytes do arquivo) e que migrações preservam dados e estados existentes.
 
 Não basta testar que o componente renderiza, que um botão existe ou que um handler foi chamado. Os testes de UI deste projeto usam `FakePage` (`tests/test_app.py`) porque `flet.testing` exige host Flutter indisponível; `FakePage` registra diálogos, tarefas e permitem inspecionar os controles e propriedades visíveis.
 
 ## Tipos de teste no projeto
 
-- **Lógica pura:** `tests/test_models.py` (normalização, links/imagens, resumo, data, filtro sem acentos), `tests/test_parser.py` (RSS/Atom/mídia/entradas inválidas), `tests/test_local_backend.py` (mensagens de status e orquestração).
-- **Persistência:** `tests/test_storage.py` com SQLite em diretório temporário (`tmp_path`): criação do zero, migração v1→v2 preservando dados, constraints, CRUD, contadores, configurações.
+- **Lógica pura:** `tests/test_models.py` (normalização, links/imagens, resumo, data, filtro sem acentos, filtro de favoritos combinado com não lidos/busca), `tests/test_parser.py` (RSS/Atom/mídia/entradas inválidas), `tests/test_local_backend.py` (mensagens de status, favoritos e orquestração).
+- **Persistência:** `tests/test_storage.py` com SQLite em diretório temporário (`tmp_path`): criação do zero (v3), migração v1→v3 e v2→v3 preservando dados/categorias/imagem/leitura, constraints, CRUD, favoritos, contadores, filtros e configurações.
 - **Rede:** `tests/test_fetcher.py` com `httpx.MockTransport` e resolver injetável: sucesso, streaming, limite de bytes, timeout, erros HTTP, redirects e bloqueio de hosts privados.
-- **Contrato do servidor:** `tests/test_freshrss_client.py` e `tests/test_freshrss_backend.py` com `MockTransport`/cliente falso: login, token, cada endpoint, mapeamento de erros, parsing de itens, cache, adicionar/remover/marcar lido/marcar tudo, preservação de estado em falha.
-- **UI/integração de tela:** `tests/test_app.py` com `FakePage`, `FakeFetcher`, `FakeServerClient` e `ClientFactory`: fluxos completos desktop e compacto, resize, busca/filtro, adicionar/remover, refresh, lidos, servidor (sucesso, validação, autenticação, reconexão, troca para local), tema, abrir link e persistência sem senha.
+- **Contrato do servidor:** `tests/test_freshrss_client.py` e `tests/test_freshrss_backend.py` com `MockTransport`/cliente falso: login, token, cada endpoint, tag `starred`, mapeamento de erros, parsing de itens, cache, adicionar/remover/marcar lido/favoritar/marcar tudo, filtros e preservação de estado em falha.
+- **UI/integração de tela:** `tests/test_app.py` com `FakePage`, `FakeFetcher`, `FakeServerClient` e `ClientFactory`: fluxos completos desktop e compacto, resize, busca/filtros (não lidos e favoritos combinados), adicionar/remover, refresh, lidos, favoritos (lista/detalhe/erro), servidor (sucesso, validação, autenticação, reconexão, troca para local), tema com persistência/restauração/valor inválido, abrir link e persistência sem senha.
 - **Entrypoints:** `tests/test_entrypoints.py`: `run`, `python -m rss_reader`, `main(page)` e `build_default_storage` com `LEITOR_RSS_DB` e `~/.leitor_rss/rss.sqlite`.
 
 ## Política de cobertura
@@ -71,6 +71,7 @@ Não basta testar que o componente renderiza, que um botão existe ou que um han
 | 24/12/2026 | Núcleo local-first e modo servidor: modelos, erros, parser, fetcher seguro, storage/migrações, LocalBackend, cliente e backend FreshRSS | `test_models.py`, `test_parser.py`, `test_fetcher.py`, `test_storage.py`, `test_local_backend.py`, `test_freshrss_client.py`, `test_freshrss_backend.py` | 163 testes passando; 100% statements/branches no núcleo. Timestamps do teste do cliente corrigidos (epoch 1766577600 = 24/12/2025 UTC) e casos de borda adicionados (categorias não-string, enclosure não-dict, `canonical` não-lista, `origin` sem `streamId`, `mark_all_read` etc.). |
 | 24/12/2026 | UI Flet responsiva (desktop 3 painéis e compacto), busca/filtro, ações de leitura, diálogo FreshRSS, tema, abrir link e entrypoints | `test_app.py` (13), `test_entrypoints.py` (4) | Red confirmado (`ModuleNotFoundError: rss_reader.app`) antes de `app.py`. Após implementação, 4 falhas de teste corrigidas (assinatura de botão em `has_text` → `find_button`; títulos com prefixo colidindo na busca "Item A"/"Item A2"; `quickadd_error` do fake não resetado; dupla execução no reload de `__main__`). Resultado: **182 testes, 100% (1068 statements, 306 branches, 0 faltando)**. |
 | 24/12/2026 | Validação real somente leitura do modo servidor (fora da suíte automatizada) | script temporário fora do repositório, removido após a execução; nenhuma credencial gravada | Túnel SSH local → `http://127.0.0.1:18080/api/greader.php`: `login_ok=True`, `token_ok=True`, **23 assinaturas**, **100 artigos** (limite padrão `max_items=100`), `refresh()` com 0 erros; diálogo **Servidor** do app conectou com `FreshRssClient` real, fechou o diálogo, mostrou selo de servidor e status de atualização; senha ausente dos bytes do SQLite. Nenhuma escrita foi feita no servidor remoto. |
+| 24/12/2026 | Favoritos (estrelas) nos modos local/FreshRSS, filtro "Somente favoritos", migração SQLite v3 e persistência do tema entre sessões | `test_models.py`, `test_storage.py`, `test_local_backend.py`, `test_freshrss_client.py`, `test_freshrss_backend.py`, `test_app.py`, `test_entrypoints.py` | Red confirmado com 25 falhas esperadas (campo `starred`, schema ainda v2, `set_starred`/`edit_starred`, checkbox e `theme_mode` ausentes); após implementação, foco e suíte completa verdes. Resultado: **187 testes, 100% (1115 statements, 316 branches, 0 faltando)**. SVGs ilustrativos `ui-desktop.svg`/`ui-mobile.svg` validados como XML e renderizados em Chrome headless; dados fictícios. |
 
 ## Matriz de cobertura — 24/12/2026
 
@@ -80,15 +81,15 @@ Comando: `uv run pytest` (gate padrão).
 |---|---:|---:|---:|---:|
 | `src/rss_reader/__init__.py` | 1 | 0 | 0 | 100% |
 | `src/rss_reader/__main__.py` | 2 | 0 | 0 | 100% |
-| `src/rss_reader/app.py` | 296 | 50 | 0 | 100% |
+| `src/rss_reader/app.py` | 317 | 52 | 0 | 100% |
 | `src/rss_reader/errors.py` | 8 | 0 | 0 | 100% |
 | `src/rss_reader/fetcher.py` | 87 | 22 | 0 | 100% |
-| `src/rss_reader/freshrss_backend.py` | 79 | 20 | 0 | 100% |
-| `src/rss_reader/freshrss_client.py` | 232 | 110 | 0 | 100% |
-| `src/rss_reader/local_backend.py` | 82 | 24 | 0 | 100% |
-| `src/rss_reader/models.py` | 124 | 40 | 0 | 100% |
+| `src/rss_reader/freshrss_backend.py` | 87 | 24 | 0 | 100% |
+| `src/rss_reader/freshrss_client.py` | 238 | 110 | 0 | 100% |
+| `src/rss_reader/local_backend.py` | 85 | 24 | 0 | 100% |
+| `src/rss_reader/models.py` | 127 | 42 | 0 | 100% |
 | `src/rss_reader/parser.py` | 43 | 24 | 0 | 100% |
-| `src/rss_reader/storage.py` | 114 | 16 | 0 | 100% |
-| **Total** | **1068** | **306** | **0** | **100%** |
+| `src/rss_reader/storage.py` | 120 | 18 | 0 | 100% |
+| **Total** | **1115** | **316** | **0** | **100%** |
 
-Suíte completa: **182 testes passando**, exit code 0.
+Suíte completa: **187 testes passando**, exit code 0.

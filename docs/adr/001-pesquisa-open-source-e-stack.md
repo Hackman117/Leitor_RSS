@@ -2,6 +2,7 @@
 
 - **Status:** Aceita.
 - **Data:** 24/12/2026.
+- **Atualização (24/12/2026):** favoritos (estrelas), persistência do tema em `app_settings` e as ilustrações SVG do README foram implementados sem novas dependências de terceiros (somente stdlib/Flet já adotados); os SVGs são autorais e usam dados fictícios.
 - **Contexto:** o usuário pediu um leitor RSS/Atom em Python com boa interface para desktop e mobile, que funcione com e sem servidor (FreshRSS). Os projetos irmãos exigem (SOAA `docs/PROJECT_RULES.md:45`) pesquisar projetos open source mantidos antes de implementar, avaliar atividade, licença, dependências, testes, segurança e compatibilidade, comparar contratos/comportamento, reaproveitar bibliotecas/módulos pequenos quando reduzirem risco, não copiar código sem cumprir licença/avisos, inspecionar código baixado antes de executar e registrar em ADR/backlog o que foi adotado, adaptado ou rejeitado.
 
 ## Escopo da pesquisa
@@ -55,7 +56,7 @@
 ### 6. Servidor: FreshRSS via API Google Reader compatível (adotado por contrato, sem copiar código)
 
 - **Adotado:** [FreshRSS](https://github.com/FreshRSS/FreshRSS), que o usuário já opera em Docker; integração pela API HTTP compatível com Google Reader em `/api/greader.php`. Licença do FreshRSS é **AGPL-3.0**: por isso **não** embutimos nem copiamos código PHP; ele permanece um serviço externo consumido via HTTP.
-- **Contrato conferido:** [documentação oficial da API](https://freshrss.github.io/FreshRSS/en/developers/06_GoogleReader_API.html) e fonte `p/api/greader.php` no upstream `edge` (somente leitura). Endpoints adotados: `accounts/ClientLogin`, `reader/api/0/token`, `subscription/list`, `stream/contents/reading-list`, `subscription/quickadd`, `subscription/edit` (`ac=unsubscribe`), `edit-tag` (`a`/`r` com `user/-/state/com.google/read`), `mark-all-as-read` (`s` e `ts` em nanossegundos, confirmado no fonte).
+- **Contrato conferido:** [documentação oficial da API](https://freshrss.github.io/FreshRSS/en/developers/06_GoogleReader_API.html) e fonte `p/api/greader.php` no upstream `edge` (somente leitura). Endpoints adotados: `accounts/ClientLogin`, `reader/api/0/token`, `subscription/list`, `stream/contents/reading-list`, `subscription/quickadd`, `subscription/edit` (`ac=unsubscribe`), `edit-tag` (`a`/`r` com `user/-/state/com.google/read` e `user/-/state/com.google/starred`), `mark-all-as-read` (`s` e `ts` em nanossegundos, confirmado no fonte).
 - **Adaptado:** apenas o subconjunto necessário ao leitor; a senha de API é a senha específica de API do FreshRSS (não a senha web/SSH), fica só em memória e nunca é persistida. O backend mantém cache em memória e sincroniza por refresh manual.
 - **Alternativas rejeitadas (herdadas da avaliação do SOAA ADR 003 e reavaliadas para este app):**
   - **Miniflux/ReactFlux:** exigiria outro servidor e migração das assinaturas já existentes no FreshRSS.
