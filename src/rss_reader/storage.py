@@ -52,11 +52,17 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             "ALTER TABLE articles ADD COLUMN image_url TEXT",
         ),
     ),
+    (
+        3,
+        (
+            "ALTER TABLE articles ADD COLUMN starred INTEGER NOT NULL DEFAULT 0 CHECK (starred IN (0, 1))",
+        ),
+    ),
 )
 
 _ARTICLE_SELECT = """
 SELECT a.id, a.feed_id, f.title AS feed_title, a.guid, a.title, a.link, a.summary,
-       a.published_at, a.categories, a.image_url, a.read
+       a.published_at, a.categories, a.image_url, a.read, a.starred
 FROM articles AS a
 JOIN feeds AS f ON f.id = a.feed_id
 """
@@ -89,6 +95,7 @@ def _article_from_row(row: sqlite3.Row) -> Article:
         categories=tuple(json.loads(row["categories"])),
         image_url=row["image_url"],
         read=bool(row["read"]),
+        starred=bool(row["starred"]),
     )
 
 
@@ -212,7 +219,9 @@ class Storage:
             )
             return False
 
-    def list_articles(self, feed_id: str | None = None, unread_only: bool = False) -> list[Article]:
+    def list_articles(
+        self, feed_id: str | None = None, unread_only: bool = False, starred_only: bool = False
+    ) -> list[Article]:
         query = _ARTICLE_SELECT
         clauses: list[str] = []
         params: list[object] = []
@@ -221,6 +230,8 @@ class Storage:
             params.append(feed_id)
         if unread_only:
             clauses.append("a.read = 0")
+        if starred_only:
+            clauses.append("a.starred = 1")
         if clauses:
             query += " WHERE " + " AND ".join(clauses)
         query += " ORDER BY a.published_at DESC, a.rowid DESC"
@@ -238,6 +249,14 @@ class Storage:
             cursor = self._conn.execute(
                 "UPDATE articles SET read = ? WHERE id = ?",
                 (int(read), article_id),
+            )
+        return cursor.rowcount > 0
+
+    def set_starred(self, article_id: str, starred: bool) -> bool:
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "UPDATE articles SET starred = ? WHERE id = ?",
+                (int(starred), article_id),
             )
         return cursor.rowcount > 0
 

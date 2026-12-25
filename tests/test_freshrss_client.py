@@ -227,7 +227,7 @@ def test_timeout_and_connection_errors_are_mapped_to_fetch_error() -> None:
         make_client(conn_server).login()
 
 
-def test_write_token_is_fetched_once_and_used_in_edit_tag() -> None:
+def test_write_token_is_fetched_once_and_used_in_edit_tag_and_starred() -> None:
     server = FakeServer()
     server.default_api()
     server.route("POST", EDIT_TAG_PATH, lambda request: httpx.Response(200, text="OK"))
@@ -235,11 +235,13 @@ def test_write_token_is_fetched_once_and_used_in_edit_tag() -> None:
 
     client.edit_tag("item-1", True)
     client.edit_tag("item-1", False)
+    client.edit_starred("item-1", True)
+    client.edit_starred("item-2", False)
 
     assert len(server.calls("GET", TOKEN_PATH)) == 1
     token_request = server.calls("GET", TOKEN_PATH)[0]
     assert token_request.headers["authorization"] == "GoogleLogin auth=luiz/token123"
-    mark_read, mark_unread = server.calls("POST", EDIT_TAG_PATH)
+    mark_read, mark_unread, add_star, remove_star = server.calls("POST", EDIT_TAG_PATH)
     assert form(mark_read) == {
         "i": ["item-1"],
         "T": ["tok123"],
@@ -250,7 +252,18 @@ def test_write_token_is_fetched_once_and_used_in_edit_tag() -> None:
         "T": ["tok123"],
         "r": ["user/-/state/com.google/read"],
     }
+    assert form(add_star) == {
+        "i": ["item-1"],
+        "T": ["tok123"],
+        "a": ["user/-/state/com.google/starred"],
+    }
+    assert form(remove_star) == {
+        "i": ["item-2"],
+        "T": ["tok123"],
+        "r": ["user/-/state/com.google/starred"],
+    }
     assert mark_read.headers["authorization"] == "GoogleLogin auth=luiz/token123"
+    assert add_star.headers["authorization"] == "GoogleLogin auth=luiz/token123"
 
 
 def test_empty_write_token_raises_server_error() -> None:
@@ -400,6 +413,7 @@ def test_fetch_articles_parses_items_links_summaries_dates_labels_and_images() -
     assert first.categories == ("Espaço", "Tecnologia")
     assert first.image_url == "https://cdn.example.com/foguete.jpg"
     assert first.read is True
+    assert first.starred is True
 
     assert second.id == "tag:google.com,2005:reader/item/2"
     assert second.link == "https://example.com/alt"
@@ -408,11 +422,14 @@ def test_fetch_articles_parses_items_links_summaries_dates_labels_and_images() -
     assert second.categories == ()
     assert second.image_url is None
     assert second.read is False
+    assert second.starred is False
 
     assert third.title == "(Sem título)"
     assert third.link == ""
     assert third.summary == ""
     assert third.published_at == datetime.fromtimestamp(1766404800, timezone.utc).isoformat()
+    assert third.read is False
+    assert third.starred is False
 
 
 def test_fetch_articles_rejects_invalid_stream_payloads() -> None:

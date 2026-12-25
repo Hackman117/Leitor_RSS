@@ -32,7 +32,11 @@ class ReaderBackend(Protocol):
         """Conta artigos não lidos por id de fonte."""
 
     def list_articles(
-        self, feed_id: str | None = None, unread_only: bool = False, query: str = ""
+        self,
+        feed_id: str | None = None,
+        unread_only: bool = False,
+        query: str = "",
+        starred_only: bool = False,
     ) -> list[Article]:
         """Lista artigos filtrados, ordenados do mais recente para o mais antigo."""
 
@@ -47,6 +51,9 @@ class ReaderBackend(Protocol):
 
     def set_read(self, article_id: str, read: bool) -> bool:
         """Marca um artigo como lido ou não lido."""
+
+    def set_starred(self, article_id: str, starred: bool) -> bool:
+        """Adiciona ou remove um artigo dos favoritos."""
 
     def mark_all_read(self, feed_id: str | None = None) -> int:
         """Marca todos os artigos (ou os de uma fonte) como lidos e retorna a quantidade."""
@@ -94,9 +101,15 @@ class LocalBackend:
         return self._storage.unread_counts()
 
     def list_articles(
-        self, feed_id: str | None = None, unread_only: bool = False, query: str = ""
+        self,
+        feed_id: str | None = None,
+        unread_only: bool = False,
+        query: str = "",
+        starred_only: bool = False,
     ) -> list[Article]:
-        articles = self._storage.list_articles(feed_id=feed_id, unread_only=unread_only)
+        articles = self._storage.list_articles(
+            feed_id=feed_id, unread_only=unread_only, starred_only=starred_only
+        )
         return filter_articles(articles, query=query)
 
     def add_feed(self, raw_url: str) -> Feed:
@@ -138,6 +151,9 @@ class LocalBackend:
 
     def set_read(self, article_id: str, read: bool) -> bool:
         return self._storage.set_read(article_id, read)
+
+    def set_starred(self, article_id: str, starred: bool) -> bool:
+        return self._storage.set_starred(article_id, starred)
 
     def mark_all_read(self, feed_id: str | None = None) -> int:
         return self._storage.mark_all_read(feed_id)

@@ -202,6 +202,16 @@ def test_list_articles_filters_through_backend(backend: LocalBackend, fetcher: F
     assert backend.list_articles(unread_only=True) == backend.list_articles(feed_id=feed_a.id)
     assert backend.list_articles(query="futebol", unread_only=True) == []
 
+    assert backend.set_starred(first.id, True) is True
+    assert backend.set_starred("nao-existe", True) is False
+    assert [a.guid for a in backend.list_articles(starred_only=True)] == ["b1"]
+    assert backend.list_articles(starred_only=True, unread_only=True) == []
+    ciencia = backend.list_articles(query="noticias")[0]
+    assert backend.set_starred(ciencia.id, True) is True
+    assert [a.guid for a in backend.list_articles(starred_only=True, unread_only=True)] == ["a1"]
+    assert backend.set_starred(first.id, False) is True
+    assert [a.guid for a in backend.list_articles(starred_only=True)] == ["a1"]
+
 
 def test_set_read_mark_all_read_and_remove_feed(backend: LocalBackend, fetcher: FakeFetcher) -> None:
     fetcher.responses[FEED_URL] = rss_bytes("Canal", [("g1", "Item 1", "R1"), ("g2", "Item 2", "R2")])

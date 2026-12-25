@@ -161,6 +161,36 @@ def test_filter_articles_combines_unread_and_accent_insensitive_query() -> None:
     assert filter_articles(articles, query="   ") == [a1, a2, a3]
 
 
+def test_filter_articles_starred_only_combines_with_unread_and_query() -> None:
+    a1 = make_article(starred=True)
+    a2 = make_article(
+        id="2",
+        guid="g2",
+        title="Futebol",
+        summary="Campeonato",
+        feed_title="Esportes",
+        categories=(),
+        read=True,
+        starred=True,
+    )
+    a3 = make_article(
+        id="3",
+        guid="g3",
+        title="Mercado",
+        summary="Dólar sobe",
+        feed_title="Economia",
+        categories=("Finanças",),
+        starred=False,
+    )
+    articles = [a1, a2, a3]
+    assert make_article().starred is False
+    assert a1.starred is True
+    assert filter_articles(articles, starred_only=True) == [a1, a2]
+    assert filter_articles(articles, starred_only=True, unread_only=True) == [a1]
+    assert filter_articles(articles, starred_only=True, query="futebol") == [a2]
+    assert filter_articles(articles, starred_only=True, query="inexistente") == []
+
+
 def test_error_hierarchy_shares_domain_base() -> None:
     for error_type in (
         ValidationError,

@@ -52,7 +52,7 @@ def test_build_default_storage_uses_env_or_home(monkeypatch, tmp_path: Path) -> 
     storage = app_module.build_default_storage()
     try:
         assert env_db.exists()
-        assert storage.schema_version() == 2
+        assert storage.schema_version() == 3
     finally:
         storage.close()
 

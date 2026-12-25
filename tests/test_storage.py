@@ -35,6 +35,34 @@ CREATE TABLE app_settings (
 PRAGMA user_version = 1;
 """
 
+V2_SCHEMA = """
+CREATE TABLE feeds (
+    id TEXT PRIMARY KEY,
+    url TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    site_url TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE articles (
+    id TEXT PRIMARY KEY,
+    feed_id TEXT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+    guid TEXT NOT NULL,
+    title TEXT NOT NULL,
+    link TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    published_at TEXT NOT NULL DEFAULT '',
+    read INTEGER NOT NULL DEFAULT 0 CHECK (read IN (0, 1)),
+    categories TEXT NOT NULL DEFAULT '[]',
+    image_url TEXT,
+    UNIQUE(feed_id, guid)
+);
+CREATE TABLE app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+PRAGMA user_version = 2;
+"""
+
 
 def parsed(guid: str = "g1", **overrides: object) -> ParsedArticle:
     data: dict[str, object] = {
@@ -60,7 +88,7 @@ def storage(tmp_path: Path) -> Storage:
 def test_migrates_new_database_and_persists_feed(tmp_path: Path) -> None:
     db = Storage(tmp_path / "rss.sqlite")
     try:
-        assert db.schema_version() == 2
+        assert db.schema_version() == 3
         feed = db.add_feed("https://example.com/rss", "Exemplo", "https://example.com/")
         assert feed.id
         assert feed.title == "Exemplo"
@@ -108,7 +136,7 @@ def test_migrates_v1_database_additively_and_preserves_data(tmp_path: Path) -> N
 
     db = Storage(path)
     try:
-        assert db.schema_version() == 2
+        assert db.schema_version() == 3
         articles = db.list_articles()
         assert len(articles) == 1
         antigo = articles[0]
@@ -118,6 +146,7 @@ def test_migrates_v1_database_additively_and_preserves_data(tmp_path: Path) -> N
         assert antigo.categories == ()
         assert antigo.image_url is None
         assert antigo.read is True
+        assert antigo.starred is False
         assert db.get_setting("server_url") == "https://rss.example.com"
 
         assert db.upsert_article("f1", parsed("g-novo")) is True
@@ -127,8 +156,61 @@ def test_migrates_v1_database_additively_and_preserves_data(tmp_path: Path) -> N
 
     reopened = Storage(path)
     try:
-        assert reopened.schema_version() == 2
+        assert reopened.schema_version() == 3
         assert len(reopened.list_articles()) == 2
+    finally:
+        reopened.close()
+
+
+def test_migrates_v2_database_additively_preserving_categories_and_read(tmp_path: Path) -> None:
+    path = tmp_path / "v2.sqlite"
+    conn = sqlite3.connect(path)
+    conn.executescript(V2_SCHEMA)
+    conn.execute(
+        "INSERT INTO feeds (id, url, title, site_url, created_at) VALUES (?, ?, ?, ?, ?)",
+        ("f1", "https://v2.example.com/rss", "V2", "https://v2.example.com/", "2026-01-01T00:00:00+00:00"),
+    )
+    conn.execute(
+        """
+        INSERT INTO articles
+            (id, feed_id, guid, title, link, summary, published_at, read, categories, image_url)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "a1",
+            "f1",
+            "g-v2",
+            "Artigo v2",
+            "https://v2.example.com/1",
+            "Resumo v2",
+            "2026-01-02T03:04:05+00:00",
+            1,
+            '["Espaço", "Engenharia"]',
+            "https://cdn.example.com/v2.jpg",
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    db = Storage(path)
+    try:
+        assert db.schema_version() == 3
+        artigo = db.get_article("a1")
+        assert artigo is not None
+        assert artigo.categories == ("Espaço", "Engenharia")
+        assert artigo.image_url == "https://cdn.example.com/v2.jpg"
+        assert artigo.read is True
+        assert artigo.starred is False
+        assert db.set_starred("a1", True) is True
+        assert db.set_starred("nao-existe", True) is False
+        assert db.get_article("a1").starred is True
+    finally:
+        db.close()
+
+    reopened = Storage(path)
+    try:
+        assert reopened.schema_version() == 3
+        assert reopened.list_articles(starred_only=True)[0].id == "a1"
     finally:
         reopened.close()
 
@@ -144,7 +226,9 @@ def test_upsert_inserts_updates_metadata_and_preserves_read_state(storage: Stora
     assert article.categories == ("Espaço", "Engenharia")
     assert article.image_url == "https://cdn.example.com/a.jpg"
     assert article.read is False
+    assert article.starred is False
     assert storage.set_read(article.id, True) is True
+    assert storage.set_starred(article.id, True) is True
 
     updated = parsed(
         title="Título atualizado",
@@ -162,6 +246,7 @@ def test_upsert_inserts_updates_metadata_and_preserves_read_state(storage: Stora
     assert same.categories == ("Nova",)
     assert same.image_url is None
     assert same.read is True
+    assert same.starred is True
 
     assert storage.upsert_article(other.id, parsed()) is True
     assert len(storage.list_articles()) == 2
@@ -182,12 +267,20 @@ def test_list_articles_filters_orders_and_joins_feed_title(storage: Storage) -> 
 
     b_id = by_title["B"].id
     storage.set_read(b_id, True)
+    assert storage.set_starred(b_id, True) is True
+    assert storage.set_starred(by_title["A"].id, True) is True
+    assert storage.set_starred("nao-existe", True) is False
 
     assert {a.title for a in storage.list_articles(feed_id=f1.id)} == {"A", "B"}
     assert {a.title for a in storage.list_articles(unread_only=True)} == {"A", "C", "D"}
     assert {a.title for a in storage.list_articles(feed_id=f1.id, unread_only=True)} == {"A"}
+    assert {a.title for a in storage.list_articles(starred_only=True)} == {"A", "B"}
+    assert {a.title for a in storage.list_articles(starred_only=True, unread_only=True)} == {"A"}
+    assert {a.title for a in storage.list_articles(feed_id=f2.id, starred_only=True)} == set()
     assert storage.get_article(b_id) == storage.list_articles(feed_id=f1.id)[0]
     assert storage.get_article("nao-existe") is None
+    assert storage.set_starred(by_title["B"].id, False) is True
+    assert {a.title for a in storage.list_articles(starred_only=True)} == {"A"}
 
 
 def test_set_read_and_mark_all_read(storage: Storage) -> None:

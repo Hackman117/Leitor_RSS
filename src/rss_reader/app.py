@@ -62,6 +62,7 @@ class RssApp:
         self._selected_article_id: str | None = None
         self._query = ""
         self._unread_only = False
+        self._starred_only = False
         self._status = "Pronto."
         self._feeds: list[Feed] = []
         self._articles: list[Article] = []
@@ -70,7 +71,10 @@ class RssApp:
     def mount(self) -> None:
         """Configura a página e monta os controles persistentes."""
         self._page.title = TITLE
-        self._page.theme_mode = ft.ThemeMode.LIGHT
+        saved_theme = self._storage.get_setting("theme_mode")
+        self._page.theme_mode = (
+            ft.ThemeMode.DARK if saved_theme == "dark" else ft.ThemeMode.LIGHT
+        )
         self._page.theme = ft.Theme(color_scheme_seed=ft.Colors.INDIGO)
         self._page.padding = 0
         self._page.on_resize = self._on_resize
@@ -105,6 +109,11 @@ class RssApp:
             value=False,
             on_change=self._on_unread_change,
         )
+        self._starred_checkbox = ft.Checkbox(
+            label="Somente favoritos",
+            value=False,
+            on_change=self._on_starred_change,
+        )
         self._feeds_list = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO, expand=True)
         self._articles_list = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO, expand=True)
         self._detail_box = ft.Column(spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
@@ -124,7 +133,11 @@ class RssApp:
             on_click=self._on_open_server_dialog,
         )
         self._theme_button = ft.IconButton(
-            icon=ft.Icons.DARK_MODE,
+            icon=(
+                ft.Icons.LIGHT_MODE
+                if self._page.theme_mode == ft.ThemeMode.DARK
+                else ft.Icons.DARK_MODE
+            ),
             tooltip="Alternar tema",
             on_click=self._on_toggle_theme,
         )
@@ -141,6 +154,7 @@ class RssApp:
             feed_id=self._selected_feed_id,
             unread_only=self._unread_only,
             query=self._query,
+            starred_only=self._starred_only,
         )
         article_ids = {article.id for article in self._articles}
         if self._selected_article_id not in article_ids:
@@ -263,6 +277,7 @@ class RssApp:
                 ft.Text("Artigos", size=16, weight=ft.FontWeight.BOLD),
                 self._search_field,
                 self._unread_checkbox,
+                self._starred_checkbox,
                 self._articles_list,
             ]
         )
@@ -364,6 +379,17 @@ class RssApp:
                     ),
                     selected=article.id == self._selected_article_id,
                     on_click=lambda e=None, aid=article.id: self._select_article(aid),
+                    trailing=ft.IconButton(
+                        icon=(
+                            ft.Icons.STAR if article.starred else ft.Icons.STAR_BORDER
+                        ),
+                        tooltip=(
+                            "Remover dos favoritos"
+                            if article.starred
+                            else "Adicionar aos favoritos"
+                        ),
+                        on_click=lambda e=None, aid=article.id: self._on_toggle_starred(aid),
+                    ),
                 )
             )
         self._articles_list.controls = tiles
@@ -387,11 +413,17 @@ class RssApp:
                 size=12,
                 weight=ft.FontWeight.W_600,
             ),
+        ]
+        if article.starred:
+            controls.append(
+                ft.Text("Favorito", size=12, weight=ft.FontWeight.W_600)
+            )
+        controls.append(
             ft.Text(
                 f"Temas: {', '.join(article.categories)}" if article.categories else "Sem temas",
                 size=12,
-            ),
-        ]
+            )
+        )
         if article.image_url:
             controls.append(
                 ft.Image(
@@ -406,7 +438,16 @@ class RssApp:
             ft.FilledButton(
                 content="Marcar como não lido" if article.read else "Marcar como lido",
                 on_click=lambda e=None, aid=article.id: self._on_toggle_read(aid),
-            )
+            ),
+            ft.OutlinedButton(
+                content=(
+                    "Remover dos favoritos"
+                    if article.starred
+                    else "Adicionar aos favoritos"
+                ),
+                icon=ft.Icons.STAR if article.starred else ft.Icons.STAR_BORDER,
+                on_click=lambda e=None, aid=article.id: self._on_toggle_starred(aid),
+            ),
         ]
         if article.link:
             actions.append(
@@ -478,6 +519,21 @@ class RssApp:
         )
         self._reload()
 
+    def _on_toggle_starred(self, article_id: str) -> None:
+        article = next(a for a in self._articles if a.id == article_id)
+        try:
+            self._backend.set_starred(article_id, not article.starred)
+        except RssError as exc:
+            self._status = str(exc)
+            self._render()
+            return
+        self._status = (
+            "Artigo removido dos favoritos."
+            if article.starred
+            else "Artigo adicionado aos favoritos."
+        )
+        self._reload()
+
     def _select_feed(self, feed_id: str | None) -> None:
         self._selected_feed_id = feed_id
         self._selected_article_id = None
@@ -499,6 +555,10 @@ class RssApp:
         self._unread_only = bool(self._unread_checkbox.value)
         self._reload()
 
+    def _on_starred_change(self, event: object = None) -> None:
+        self._starred_only = bool(self._starred_checkbox.value)
+        self._reload()
+
     def _on_back_to_feeds(self, event: object = None) -> None:
         self._compact_view = "feeds"
         self._render()
@@ -517,9 +577,11 @@ class RssApp:
         if self._page.theme_mode == ft.ThemeMode.DARK:
             self._page.theme_mode = ft.ThemeMode.LIGHT
             self._theme_button.icon = ft.Icons.DARK_MODE
+            self._storage.set_setting("theme_mode", "light")
         else:
             self._page.theme_mode = ft.ThemeMode.DARK
             self._theme_button.icon = ft.Icons.LIGHT_MODE
+            self._storage.set_setting("theme_mode", "dark")
         self._page.update()
 
     def _on_resize(self, event: object = None) -> None:

@@ -40,6 +40,9 @@ class FreshRssApi(Protocol):
     def edit_tag(self, item_id: str, read: bool) -> None:
         """Marca um item como lido ou não lido."""
 
+    def edit_starred(self, item_id: str, starred: bool) -> None:
+        """Adiciona ou remove um item dos favoritos."""
+
     def mark_all_read(self, stream_id: str, older_than_ns: int) -> None:
         """Marca tudo como lido em um stream até o instante informado."""
 
@@ -71,14 +74,23 @@ class FreshRssBackend:
         return counts
 
     def list_articles(
-        self, feed_id: str | None = None, unread_only: bool = False, query: str = ""
+        self,
+        feed_id: str | None = None,
+        unread_only: bool = False,
+        query: str = "",
+        starred_only: bool = False,
     ) -> list[Article]:
         articles = [
             article
             for article in self._articles
             if feed_id is None or article.feed_id == feed_id
         ]
-        return filter_articles(articles, query=query, unread_only=unread_only)
+        return filter_articles(
+            articles,
+            query=query,
+            unread_only=unread_only,
+            starred_only=starred_only,
+        )
 
     def refresh(self) -> RefreshReport:
         try:
@@ -122,6 +134,14 @@ class FreshRssBackend:
             if article.id == article_id:
                 self._client.edit_tag(article_id, read)
                 self._articles[index] = replace(article, read=read)
+                return True
+        return False
+
+    def set_starred(self, article_id: str, starred: bool) -> bool:
+        for index, article in enumerate(self._articles):
+            if article.id == article_id:
+                self._client.edit_starred(article_id, starred)
+                self._articles[index] = replace(article, starred=starred)
                 return True
         return False
 

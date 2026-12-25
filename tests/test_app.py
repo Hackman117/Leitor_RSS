@@ -181,6 +181,8 @@ class FakeServerClient:
         self.unsubscribe_calls: list[str] = []
         self.edit_error: Exception | None = None
         self.edit_calls: list[tuple[str, bool]] = []
+        self.edit_starred_error: Exception | None = None
+        self.edit_starred_calls: list[tuple[str, bool]] = []
         self.mark_error: Exception | None = None
         self.mark_calls: list[tuple[str, int]] = []
         self.closed = 0
@@ -220,6 +222,11 @@ class FakeServerClient:
         if self.edit_error is not None:
             raise self.edit_error
 
+    def edit_starred(self, item_id: str, starred: bool) -> None:
+        self.edit_starred_calls.append((item_id, starred))
+        if self.edit_starred_error is not None:
+            raise self.edit_starred_error
+
     def mark_all_read(self, stream_id: str, older_than_ns: int) -> None:
         self.mark_calls.append((stream_id, older_than_ns))
         if self.mark_error is not None:
@@ -254,6 +261,7 @@ def article(
     summary: str = "Resumo",
     categories: tuple[str, ...] = ("Espaço",),
     image_url: str | None = None,
+    starred: bool = False,
 ) -> Article:
     return Article(
         id=article_id,
@@ -267,6 +275,7 @@ def article(
         categories=categories,
         image_url=image_url,
         read=read,
+        starred=starred,
     )
 
 
@@ -327,6 +336,7 @@ def test_mount_renders_desktop_three_panels_in_local_mode(make_storage) -> None:
     find_button(view, "Servidor")
     find_button(view, "Adicionar")
     find_icon_button(view, "Alternar tema")
+    assert find_checkbox(view, "Somente favoritos").value is False
     assert has_button(view, "Voltar às fontes") is False
 
 
@@ -677,19 +687,123 @@ def test_compact_article_view_toggle_unread_filter(make_storage) -> None:
     assert has_text(view, "Segundo artigo")
 
 
-def test_theme_toggle_switches_mode_and_icon(make_storage) -> None:
-    _app, page, _storage, _fetcher, _backend = build_local(make_storage)
+def test_theme_toggle_switches_mode_icon_and_persists_between_sessions(make_storage) -> None:
+    app, page, storage, _fetcher, backend = build_local(make_storage)
     view = root(page)
     button = find_icon_button(view, "Alternar tema")
     assert button.icon == ft.Icons.DARK_MODE
+    assert storage.get_setting("theme_mode") is None
 
     click(button)
     assert page.theme_mode == ft.ThemeMode.DARK
     assert find_icon_button(root(page), "Alternar tema").icon == ft.Icons.LIGHT_MODE
+    assert storage.get_setting("theme_mode") == "dark"
 
     click(find_icon_button(root(page), "Alternar tema"))
     assert page.theme_mode == ft.ThemeMode.LIGHT
     assert find_icon_button(root(page), "Alternar tema").icon == ft.Icons.DARK_MODE
+    assert storage.get_setting("theme_mode") == "light"
+
+    click(find_icon_button(root(page), "Alternar tema"))
+    restored_page = FakePage()
+    RssApp(restored_page, storage, backend).mount()
+    assert restored_page.theme_mode == ft.ThemeMode.DARK
+    assert find_icon_button(root(restored_page), "Alternar tema").icon == ft.Icons.LIGHT_MODE
+
+    storage.set_setting("theme_mode", "valor-invalido")
+    invalid_page = FakePage()
+    RssApp(invalid_page, storage, backend).mount()
+    assert invalid_page.theme_mode == ft.ThemeMode.LIGHT
+    assert find_icon_button(root(invalid_page), "Alternar tema").icon == ft.Icons.DARK_MODE
+    assert app
+
+
+def test_toggle_favorite_from_tile_and_detail_updates_ui(make_storage) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    add_rss(backend, fetcher, "https://a.example.com/rss", "Ciência Hoje", [("a1", "Foguete", "Resumo")])
+    RssApp(page, storage, backend).mount()
+
+    view = root(page)
+    assert find_checkbox(view, "Somente favoritos").value is False
+    tile = find_tile(view, "Foguete")
+    assert tile.trailing.icon == ft.Icons.STAR_BORDER
+    assert tile.trailing.tooltip == "Adicionar aos favoritos"
+
+    click(find_icon_button(view, "Adicionar aos favoritos"))
+    view = root(page)
+    assert has_text(view, "Artigo adicionado aos favoritos.")
+    tile = find_tile(view, "Foguete")
+    assert tile.trailing.icon == ft.Icons.STAR
+    assert tile.trailing.tooltip == "Remover dos favoritos"
+    assert backend.list_articles(starred_only=True)[0].guid == "a1"
+
+    click(find_tile(view, "Foguete"))
+    view = root(page)
+    assert has_text(view, "Favorito")
+    find_button(view, "Remover dos favoritos")
+    click(find_button(view, "Remover dos favoritos"))
+    view = root(page)
+    assert has_text(view, "Artigo removido dos favoritos.")
+    assert has_text(view, "Favorito") is False
+    find_button(view, "Adicionar aos favoritos")
+    tile = find_tile(view, "Foguete")
+    assert tile.trailing.icon == ft.Icons.STAR_BORDER
+    assert tile.trailing.tooltip == "Adicionar aos favoritos"
+    assert backend.list_articles(starred_only=True) == []
+
+
+def test_starred_only_checkbox_combines_with_unread_filter(make_storage) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    add_rss(
+        backend,
+        fetcher,
+        "https://a.example.com/rss",
+        "Ciência Hoje",
+        [("a1", "Favorito Um", "Resumo"), ("a2", "Outro Artigo", "Resumo")],
+    )
+    favorite = next(a for a in backend.list_articles() if a.guid == "a1")
+    assert backend.set_starred(favorite.id, True) is True
+    RssApp(page, storage, backend).mount()
+
+    checkbox = find_checkbox(root(page), "Somente favoritos")
+    checkbox.value = True
+    checkbox.on_change()
+    view = root(page)
+    assert has_text(view, "Favorito Um")
+    assert has_text(view, "Outro Artigo") is False
+
+    click(find_tile(view, "Favorito Um"))
+    click(find_button(root(page), "Marcar como lido"))
+    view = root(page)
+    assert has_text(view, "Favorito Um")
+    assert has_text(view, "Lido")
+
+    unread = find_checkbox(view, "Somente não lidos")
+    unread.value = True
+    unread.on_change()
+    view = root(page)
+    assert has_text(view, "Nenhum artigo encontrado.")
+    assert has_text(view, "Favorito Um") is False
+
+    starred = find_checkbox(view, "Somente favoritos")
+    starred.value = False
+    starred.on_change()
+    view = root(page)
+    assert has_text(view, "Outro Artigo")
+    assert has_text(view, "Favorito Um") is False
+
+    unread = find_checkbox(view, "Somente não lidos")
+    unread.value = False
+    unread.on_change()
+    view = root(page)
+    assert has_text(view, "Favorito Um")
+    assert has_text(view, "Outro Artigo")
 
 
 def test_server_dialog_success_persists_only_url_and_username(make_storage, tmp_path: Path) -> None:
@@ -815,6 +929,19 @@ def test_server_reconnect_use_local_and_operation_errors(make_storage) -> None:
 
     click(find_tile(root(page), "Foguete"))
     view = root(page)
+    fake1.edit_starred_error = ServerError("Falha ao favoritar")
+    click(find_button(view, "Adicionar aos favoritos"))
+    view = root(page)
+    assert has_text(view, "Falha ao favoritar")
+    assert has_text(view, "Favorito") is False
+    fake1.edit_starred_error = None
+    click(find_button(view, "Adicionar aos favoritos"))
+    view = root(page)
+    assert has_text(view, "Artigo adicionado aos favoritos.")
+    assert has_text(view, "Favorito")
+    assert find_button(view, "Remover dos favoritos")
+    assert fake1.edit_starred_calls == [("i1", True), ("i1", True)]
+
     fake1.edit_error = ServerError("Falha ao editar tag")
     click(find_button(view, "Marcar como lido"))
     view = root(page)

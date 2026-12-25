@@ -57,6 +57,7 @@ class Article:
     categories: tuple[str, ...]
     image_url: str | None
     read: bool
+    starred: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,12 +150,15 @@ def filter_articles(
     articles: Sequence[Article],
     query: str = "",
     unread_only: bool = False,
+    starred_only: bool = False,
 ) -> list[Article]:
-    """Filtra por não lidos e por todos os termos da busca em título, resumo, fonte e temas."""
+    """Filtra por não lidos, favoritos e por todos os termos da busca."""
     terms = [term for term in normalize_text(query).split() if term]
     result: list[Article] = []
     for article in articles:
         if unread_only and article.read:
+            continue
+        if starred_only and not article.starred:
             continue
         if terms:
             haystack = normalize_text(

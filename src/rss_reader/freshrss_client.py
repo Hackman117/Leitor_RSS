@@ -18,6 +18,7 @@ from .models import (
 )
 
 READ_TAG = "user/-/state/com.google/read"
+STARRED_TAG = "user/-/state/com.google/starred"
 TIMEOUT_SECONDS = 10.0
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -89,10 +90,11 @@ def _item_link(item: dict) -> str:
     return ""
 
 
-def _parse_categories(raw: object) -> tuple[tuple[str, ...], bool]:
+def _parse_categories(raw: object) -> tuple[tuple[str, ...], bool, bool]:
     if not isinstance(raw, list):
-        return (), False
+        return (), False, False
     read = READ_TAG in raw
+    starred = STARRED_TAG in raw
     categories: list[str] = []
     for value in raw:
         if not isinstance(value, str):
@@ -106,7 +108,7 @@ def _parse_categories(raw: object) -> tuple[tuple[str, ...], bool]:
         value = value.strip()
         if value and value not in categories:
             categories.append(value)
-    return tuple(categories), read
+    return tuple(categories), read, starred
 
 
 def _parse_image(raw: object) -> str | None:
@@ -157,7 +159,7 @@ def parse_server_item(item: object) -> Article | None:
         return None
     raw_feed_title = origin.get("title")
     feed_title = raw_feed_title.strip() if isinstance(raw_feed_title, str) else ""
-    categories, read = _parse_categories(item.get("categories"))
+    categories, read, starred = _parse_categories(item.get("categories"))
     summary = clean_summary(_content_text(item, "summary") or _content_text(item, "content"))
     return Article(
         id=item_id,
@@ -171,6 +173,7 @@ def parse_server_item(item: object) -> Article | None:
         categories=categories,
         image_url=_parse_image(item.get("enclosure")),
         read=read,
+        starred=starred,
     )
 
 
@@ -332,16 +335,22 @@ class FreshRssClient:
             headers=self._auth_headers(),
         )
 
-    def edit_tag(self, item_id: str, read: bool) -> None:
+    def _edit_tag(self, item_id: str, tag: str, enabled: bool) -> None:
         token = self._get_write_token()
         data = {"i": item_id, "T": token}
-        data["a" if read else "r"] = READ_TAG
+        data["a" if enabled else "r"] = tag
         self._send(
             "POST",
             "/reader/api/0/edit-tag",
             data=data,
             headers=self._auth_headers(),
         )
+
+    def edit_tag(self, item_id: str, read: bool) -> None:
+        self._edit_tag(item_id, READ_TAG, read)
+
+    def edit_starred(self, item_id: str, starred: bool) -> None:
+        self._edit_tag(item_id, STARRED_TAG, starred)
 
     def mark_all_read(self, stream_id: str, older_than_ns: int) -> None:
         token = self._get_write_token()

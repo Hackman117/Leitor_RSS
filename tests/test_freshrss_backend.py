@@ -19,6 +19,7 @@ def article(
     title: str = "Foguete",
     summary: str = "Resumo",
     read: bool = False,
+    starred: bool = False,
 ) -> Article:
     return Article(
         id=article_id,
@@ -32,6 +33,7 @@ def article(
         categories=("Espaço",),
         image_url=None,
         read=read,
+        starred=starred,
     )
 
 
@@ -49,6 +51,8 @@ class FakeClient:
         self.unsubscribe_error: Exception | None = None
         self.edit_tag_calls: list[tuple[str, bool]] = []
         self.edit_tag_error: Exception | None = None
+        self.edit_starred_calls: list[tuple[str, bool]] = []
+        self.edit_starred_error: Exception | None = None
         self.mark_all_calls: list[tuple[str, int]] = []
         self.mark_all_error: Exception | None = None
 
@@ -80,6 +84,11 @@ class FakeClient:
         self.edit_tag_calls.append((item_id, read))
         if self.edit_tag_error is not None:
             raise self.edit_tag_error
+
+    def edit_starred(self, item_id: str, starred: bool) -> None:
+        self.edit_starred_calls.append((item_id, starred))
+        if self.edit_starred_error is not None:
+            raise self.edit_starred_error
 
     def mark_all_read(self, stream_id: str, older_than_ns: int) -> None:
         self.mark_all_calls.append((stream_id, older_than_ns))
@@ -278,11 +287,46 @@ def test_mark_all_read_scopes_stream_updates_cache_and_skips_when_nothing_unread
     assert next(a for a in backend.list_articles() if a.id == "c1").read is False
 
 
+def test_set_starred_updates_cache_and_filters_favorites() -> None:
+    backend, client = connected_backend()
+    client.feeds_result = [feed()]
+    first = article("a1", title="Favorito", starred=True)
+    second = article("a2", title="Outro", read=True)
+    client.articles_result = [first, second]
+    backend.refresh()
+
+    assert [a.id for a in backend.list_articles(starred_only=True)] == ["a1"]
+    assert [a.id for a in backend.list_articles(starred_only=True, unread_only=True)] == ["a1"]
+    backend.set_read("a1", True)
+    assert backend.list_articles(starred_only=True, unread_only=True) == []
+    assert [a.id for a in backend.list_articles(query="favorito", starred_only=True)] == ["a1"]
+    assert backend.set_starred("nao-existe", True) is False
+    assert client.edit_starred_calls == []
+
+    assert backend.set_starred("a2", True) is True
+    assert client.edit_starred_calls == [("a2", True)]
+    assert second.starred is False
+    assert [a.id for a in backend.list_articles(starred_only=True)] == ["a1", "a2"]
+    assert [a.id for a in backend.list_articles(query="favorito", starred_only=True)] == ["a1"]
+
+    assert backend.set_starred("a2", False) is True
+    assert client.edit_starred_calls[-1] == ("a2", False)
+    assert [a.id for a in backend.list_articles(starred_only=True)] == ["a1"]
+
+    client.edit_starred_error = ServerError("Falha ao favoritar")
+    with pytest.raises(ServerError, match="Falha ao favoritar"):
+        backend.set_starred("a1", False)
+    assert next(a for a in backend.list_articles() if a.id == "a1").starred is True
+
+
 def test_backend_uses_dataclasses_replace_when_updating_articles() -> None:
     original = article("a1", read=False)
     backend, client = connected_backend()
     client.articles_result = [original]
     backend.refresh()
     backend.set_read("a1", True)
+    backend.set_starred("a1", True)
     assert original.read is False
+    assert original.starred is False
     assert replace(original, read=True).read is True
+    assert replace(original, starred=True).starred is True
