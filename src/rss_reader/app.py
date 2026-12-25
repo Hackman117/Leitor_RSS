@@ -21,6 +21,7 @@ from .local_backend import (
 )
 from .models import Article, Feed, format_date
 from .storage import Storage
+from .suggestions import SUGGESTED_FEEDS, SuggestedFeed
 from .ui_theme import (
     ARTICLE_LIST_WIDTH,
     READING_MAX_WIDTH,
@@ -513,10 +514,22 @@ class RssApp:
                 shape=ft.RoundedRectangleBorder(radius=10),
             ),
         )
+        discover_button = ft.OutlinedButton(
+            content="Descobrir fontes",
+            icon=ft.Icons.EXPLORE_OUTLINED,
+            on_click=self._on_open_suggestions_dialog,
+            style=ft.ButtonStyle(
+                color=palette.accent,
+                icon_color=palette.accent,
+                side=ft.BorderSide(1, palette.border),
+                padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                shape=ft.RoundedRectangleBorder(radius=10),
+            ),
+        )
         return ft.Container(
             content=ft.Column(
                 [
-                    add_button,
+                    ft.Column([add_button, discover_button], spacing=6),
                     ft.Column(nav_rows, spacing=2),
                     ft.Text(
                         "FONTES",
@@ -919,6 +932,135 @@ class RssApp:
                     on_click=lambda event=None: self._close_dialog(),
                 ),
                 ft.FilledButton(content="Adicionar", on_click=submit),
+            ],
+        )
+        self._page.show_dialog(dialog)
+
+    def _on_open_suggestions_dialog(self, event: object = None) -> None:
+        palette = self._palette
+        feedback = ft.Text("", size=12, color=palette.muted)
+        list_column = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO)
+        available_style = ft.ButtonStyle(
+            color=palette.accent,
+            icon_color=palette.accent,
+            side=ft.BorderSide(1, palette.border),
+            padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+            shape=ft.RoundedRectangleBorder(radius=8),
+        )
+        added_style = ft.ButtonStyle(
+            color=palette.muted,
+            icon_color=palette.muted,
+            side=ft.BorderSide(1, palette.border),
+            padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+            shape=ft.RoundedRectangleBorder(radius=8),
+        )
+
+        def rebuild() -> None:
+            added_urls = {feed.url for feed in self._backend.list_feeds()}
+            rows: list[ft.Control] = []
+            for suggestion in SUGGESTED_FEEDS:
+                if suggestion.url in added_urls:
+                    action = ft.OutlinedButton(
+                        content="Já adicionada",
+                        icon=ft.Icons.CHECK,
+                        data=f"suggestion-add:{suggestion.url}",
+                        disabled=True,
+                        style=added_style,
+                    )
+                else:
+                    action = ft.OutlinedButton(
+                        content="Adicionar",
+                        icon=ft.Icons.ADD,
+                        data=f"suggestion-add:{suggestion.url}",
+                        on_click=lambda event=None, item=suggestion: add(item),
+                        style=available_style,
+                    )
+                rows.append(
+                    ft.Container(
+                        data=f"suggestion:{suggestion.url}",
+                        bgcolor=palette.card,
+                        border=ft.Border.all(1, palette.border),
+                        border_radius=10,
+                        padding=ft.Padding.all(10),
+                        content=ft.Column(
+                            [
+                                ft.Row(
+                                    [
+                                        ft.Text(
+                                            suggestion.category.upper(),
+                                            size=10,
+                                            weight=ft.FontWeight.W_700,
+                                            color=palette.accent,
+                                            expand=True,
+                                        ),
+                                        action,
+                                    ],
+                                    spacing=8,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                ),
+                                ft.Text(
+                                    suggestion.title,
+                                    size=13,
+                                    weight=ft.FontWeight.W_600,
+                                    color=palette.text,
+                                ),
+                                ft.Text(
+                                    suggestion.description,
+                                    size=11,
+                                    color=palette.muted,
+                                ),
+                                ft.Text(
+                                    suggestion.url,
+                                    size=10,
+                                    color=palette.muted,
+                                    selectable=True,
+                                ),
+                            ],
+                            spacing=3,
+                        ),
+                    )
+                )
+            list_column.controls = rows
+
+        def add(suggestion: SuggestedFeed) -> None:
+            try:
+                feed = self._backend.add_feed(suggestion.url)
+            except RssError as exc:
+                feedback.value = str(exc)
+                feedback.color = palette.danger
+                rebuild()
+                self._page.update()
+                return
+            self._status = f"Fonte adicionada: {feed.title}"
+            feedback.value = self._status
+            feedback.color = palette.accent
+            self._reload()
+            rebuild()
+            self._page.update()
+
+        rebuild()
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Fontes sugeridas"),
+            content=ft.Column(
+                [
+                    ft.Text(
+                        "Catálogo opt-in: escolha uma fonte e clique em Adicionar. "
+                        "Nada é assinado sem sua confirmação.",
+                        size=12,
+                        color=palette.muted,
+                    ),
+                    feedback,
+                    ft.Container(content=list_column, height=380, width=600),
+                ],
+                tight=True,
+                width=620,
+            ),
+            actions=[
+                ft.TextButton(
+                    content="Fechar",
+                    on_click=lambda event=None: self._close_dialog(),
+                )
             ],
         )
         self._page.show_dialog(dialog)

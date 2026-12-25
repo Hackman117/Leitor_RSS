@@ -12,6 +12,7 @@ from rss_reader.errors import AuthError, FetchError, ServerError
 from rss_reader.local_backend import LocalBackend
 from rss_reader.models import Article, Feed
 from rss_reader.storage import Storage
+from rss_reader.suggestions import SUGGESTED_FEEDS
 
 SEARCH_HINT = "Pesquisar artigos, fontes e assuntos..."
 
@@ -230,6 +231,23 @@ def open_settings(page: FakePage) -> Any:
     click(find_button(root(page), "Configurações"))
     assert page.dialog is not None
     return page.dialog
+
+
+def open_suggestions(page: FakePage) -> Any:
+    click(find_button(root(page), "Descobrir fontes"))
+    assert page.dialog is not None
+    return page.dialog
+
+
+def suggestion_action(container: Any, url: str) -> Any:
+    found = [
+        c
+        for c in walk(container)
+        if isinstance(c, (ft.FilledButton, ft.OutlinedButton, ft.TextButton))
+        and c.data == f"suggestion-add:{url}"
+    ]
+    assert len(found) == 1, f"ação da sugestão {url!r}: encontradas {len(found)}"
+    return found[0]
 
 
 class FakeServerClient:
@@ -1298,3 +1316,179 @@ def test_open_link_callback_and_default_flet_launcher(make_storage, rss_xml: byt
     assert handler.__name__ == "launch_url"
     assert args == ("https://ciencia.example.com/foguete",)
     assert kwargs == {}
+
+
+def test_suggestions_dialog_lists_catalog_without_adding_before_click(make_storage) -> None:
+    _app, page, _storage, fetcher, backend = build_local(make_storage)
+
+    dialog = open_suggestions(page)
+    assert has_text(dialog, "Fontes sugeridas")
+    assert has_text(dialog, "Catálogo opt-in")
+    assert has_text(dialog, "Nada é assinado sem sua confirmação.")
+    for suggestion in SUGGESTED_FEEDS:
+        assert has_text(dialog, suggestion.category.upper())
+        assert has_text(dialog, suggestion.title)
+        assert has_text(dialog, suggestion.description)
+        assert has_text(dialog, suggestion.url)
+        button = suggestion_action(dialog, suggestion.url)
+        assert button.content == "Adicionar"
+        assert not button.disabled
+        assert button.on_click is not None
+    assert fetcher.calls == []
+    assert backend.list_feeds() == []
+    assert page.dialog is dialog
+    assert has_text(root(page), "Nenhuma fonte cadastrada. Adicione um feed.")
+
+
+def test_suggestions_add_after_click_updates_dialog_sidebar_and_status(make_storage) -> None:
+    _app, page, _storage, fetcher, backend = build_local(make_storage)
+    target = SUGGESTED_FEEDS[0]
+    fetcher.responses[target.url] = rss_bytes(
+        "AERO Magazine", [("aero-1", "Avião elétrico", "Resumo da aviação")]
+    )
+
+    dialog = open_suggestions(page)
+    assert fetcher.calls == []
+    click(suggestion_action(dialog, target.url))
+
+    assert fetcher.calls == [target.url]
+    feeds = backend.list_feeds()
+    assert [(feed.title, feed.url) for feed in feeds] == [("AERO Magazine", target.url)]
+    assert page.dialog is dialog
+    assert has_text(dialog, "Fonte adicionada: AERO Magazine")
+    added_button = suggestion_action(dialog, target.url)
+    assert added_button.content == "Já adicionada"
+    assert added_button.disabled is True
+    assert added_button.on_click is None
+    for other in SUGGESTED_FEEDS[1:]:
+        other_button = suggestion_action(dialog, other.url)
+        assert other_button.content == "Adicionar"
+        assert not other_button.disabled
+        assert other_button.on_click is not None
+
+    view = root(page)
+    assert has_text(view, "Fonte adicionada: AERO Magazine")
+    assert has_text(view, "AERO Magazine")
+    assert has_text(view, "Avião elétrico")
+    assert find_count(view, "all") == "1"
+    assert find_count(view, "unread") == "1"
+    assert find_count(view, f"feed:{feeds[0].id}") == "1"
+
+
+def test_suggestions_mark_existing_feed_as_already_added(make_storage) -> None:
+    _app, page, _storage, fetcher, backend = build_local(make_storage)
+    existing = SUGGESTED_FEEDS[4]
+    add_rss(backend, fetcher, existing.url, "arXiv Robótica", [("ro-1", "Robô", "Resumo")])
+    fetcher.calls.clear()
+
+    dialog = open_suggestions(page)
+    assert fetcher.calls == []
+    existing_button = suggestion_action(dialog, existing.url)
+    assert existing_button.content == "Já adicionada"
+    assert existing_button.disabled is True
+    assert existing_button.on_click is None
+    assert len(backend.list_feeds()) == 1
+
+    other = SUGGESTED_FEEDS[5]
+    fetcher.responses[other.url] = rss_bytes(
+        "CISA", [("cisa-1", "Alerta de segurança", "Resumo do alerta")]
+    )
+    click(suggestion_action(dialog, other.url))
+    assert fetcher.calls == [other.url]
+    assert len(backend.list_feeds()) == 2
+    assert suggestion_action(dialog, other.url).content == "Já adicionada"
+    assert suggestion_action(dialog, existing.url).content == "Já adicionada"
+
+
+def test_suggestions_show_network_error_and_duplicate_in_dialog(make_storage) -> None:
+    _app, page, _storage, fetcher, backend = build_local(make_storage)
+    dialog = open_suggestions(page)
+
+    failing = SUGGESTED_FEEDS[2]
+    fetcher.responses[failing.url] = FetchError("A fonte respondeu com erro HTTP 500.")
+    click(suggestion_action(dialog, failing.url))
+    assert page.dialog is dialog
+    assert has_text(dialog, "A fonte respondeu com erro HTTP 500.")
+    assert backend.list_feeds() == []
+    still_available = suggestion_action(dialog, failing.url)
+    assert still_available.content == "Adicionar"
+    assert not still_available.disabled
+
+    duplicate = SUGGESTED_FEEDS[3]
+    fetcher.responses[duplicate.url] = rss_bytes(
+        "NASA", [("nasa-1", "Notícia espacial", "Resumo")]
+    )
+    backend.add_feed(duplicate.url)
+    click(suggestion_action(dialog, duplicate.url))
+    assert page.dialog is dialog
+    assert has_text(dialog, "Esta fonte já está cadastrada.")
+    assert suggestion_action(dialog, duplicate.url).content == "Já adicionada"
+    assert [feed.url for feed in backend.list_feeds()] == [duplicate.url]
+
+
+def test_suggestions_close_without_adding_and_work_in_compact(make_storage) -> None:
+    _app, page, _storage, fetcher, backend = build_local(make_storage)
+    dialog = open_suggestions(page)
+    click(find_button(dialog, "Fechar"))
+    assert page.dialog is None
+    assert fetcher.calls == []
+    assert backend.list_feeds() == []
+
+    compact_page = FakePage(width=480)
+    compact_storage = make_storage("compact.sqlite")
+    compact_fetcher = FakeFetcher()
+    compact_backend = LocalBackend(compact_storage, compact_fetcher)
+    RssApp(compact_page, compact_storage, compact_backend).mount()
+    compact_dialog = open_suggestions(compact_page)
+    assert has_text(compact_dialog, "Fontes sugeridas")
+    target = SUGGESTED_FEEDS[1]
+    compact_fetcher.responses[target.url] = rss_bytes(
+        "NASA APOD", [("apod-1", "Galáxia distante", "Resumo")]
+    )
+    click(suggestion_action(compact_dialog, target.url))
+    assert compact_fetcher.calls == [target.url]
+    assert suggestion_action(compact_dialog, target.url).content == "Já adicionada"
+    view = root(compact_page)
+    assert has_text(view, "Fonte adicionada: NASA APOD")
+    assert has_text(view, "NASA APOD")
+    assert has_button(view, "Voltar às fontes") is False
+
+
+def test_suggestions_use_server_quickadd_and_show_error(make_storage) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fake = FakeServerClient(
+        feeds=[feed("feed/1", "Ciência Hoje")],
+        articles=[article("i1", "feed/1", "Foguete")],
+    )
+    factory = ClientFactory(fake)
+    RssApp(page, storage, LocalBackend(storage, FakeFetcher()), client_factory=factory).mount()
+    dialog = open_settings(page)
+    find_field(dialog, "URL do servidor").value = "https://rss.example.com"
+    find_field(dialog, "Usuário").value = "luiz"
+    find_field(dialog, "Senha de API").value = "senha-exemplo"
+    click(find_button(dialog, "Conectar"))
+    assert has_text(root(page), "Servidor FreshRSS")
+
+    target = SUGGESTED_FEEDS[0]
+    dialog = open_suggestions(page)
+    fake.quickadd_error = ServerError("O servidor recusou a assinatura da fonte.")
+    click(suggestion_action(dialog, target.url))
+    assert fake.quickadd_calls == [target.url]
+    assert page.dialog is dialog
+    assert has_text(dialog, "O servidor recusou a assinatura da fonte.")
+    assert suggestion_action(dialog, target.url).content == "Adicionar"
+
+    fake.quickadd_error = None
+    fake.added_feed = feed("feed/novo", "AERO Magazine", target.url)
+    fake.added_articles = [article("aero-1", "feed/novo", "Avião elétrico")]
+    click(suggestion_action(dialog, target.url))
+    assert fake.quickadd_calls == [target.url, target.url]
+    assert page.dialog is dialog
+    assert has_text(dialog, "Fonte adicionada: AERO Magazine")
+    assert suggestion_action(dialog, target.url).content == "Já adicionada"
+    view = root(page)
+    assert has_text(view, "Servidor FreshRSS")
+    assert has_text(view, "AERO Magazine")
+    assert has_text(view, "Avião elétrico")
+    assert find_count(view, "all") == "2"
