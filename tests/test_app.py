@@ -13,6 +13,8 @@ from rss_reader.local_backend import LocalBackend
 from rss_reader.models import Article, Feed
 from rss_reader.storage import Storage
 
+SEARCH_HINT = "Pesquisar artigos, fontes e assuntos..."
+
 
 class FakePage:
     """Página mínima que registra o que a UI Flet faria, sem host Flutter."""
@@ -81,19 +83,23 @@ def rss_bytes(title: str, items: list[tuple[str, str, str]]) -> bytes:
     return f'<?xml version="1.0"?><rss version="2.0"><channel>{channel}{body}</channel></rss>'.encode()
 
 
-def walk(value: Any):
+def walk(value: Any, _seen: set[int] | None = None):
     if isinstance(value, (list, tuple)):
         for item in value:
-            yield from walk(item)
+            yield from walk(item, _seen)
         return
     fields = getattr(type(value), "__dataclass_fields__", None)
     if fields is None:
         return
+    seen = _seen if _seen is not None else set()
+    if id(value) in seen:
+        return
+    seen.add(id(value))
     yield value
     for name in fields:
-        if name.startswith("_") or name == "ref":
+        if name.startswith("_") or name == "ref" or name.isupper():
             continue
-        yield from walk(getattr(value, name, None))
+        yield from walk(getattr(value, name, None), seen)
 
 
 def all_texts(value: Any) -> list[str]:
@@ -104,6 +110,10 @@ def has_text(value: Any, expected: str) -> bool:
     return any(expected in text for text in all_texts(value))
 
 
+def has_exact_text(value: Any, expected: str) -> bool:
+    return any(text == expected for text in all_texts(value))
+
+
 def root(page: FakePage) -> Any:
     assert len(page.controls) == 1
     return page.controls[0]
@@ -112,6 +122,12 @@ def root(page: FakePage) -> Any:
 def find_field(container: Any, label: str) -> ft.TextField:
     found = [c for c in walk(container) if isinstance(c, ft.TextField) and c.label == label]
     assert len(found) == 1, f"campo {label!r}: encontrados {len(found)}"
+    return found[0]
+
+
+def find_hint_field(container: Any, hint: str) -> ft.TextField:
+    found = [c for c in walk(container) if isinstance(c, ft.TextField) and c.hint_text == hint]
+    assert len(found) == 1, f"campo com hint {hint!r}: encontrados {len(found)}"
     return found[0]
 
 
@@ -132,20 +148,61 @@ def has_button(container: Any, label: str) -> bool:
     )
 
 
-def find_tile(container: Any, title: str) -> ft.ListTile:
-    found = [
-        c
-        for c in walk(container)
-        if isinstance(c, ft.ListTile) and isinstance(c.title, ft.Text) and c.title.value == title
-    ]
-    assert len(found) == 1, f"tile {title!r}: encontrados {len(found)}"
-    return found[0]
-
-
 def find_icon_button(container: Any, tooltip: str) -> ft.IconButton:
     found = [c for c in walk(container) if isinstance(c, ft.IconButton) and c.tooltip == tooltip]
     assert len(found) == 1, f"ícone {tooltip!r}: encontrados {len(found)}"
     return found[0]
+
+
+def find_icon_data(container: Any, data: str) -> ft.IconButton:
+    found = [c for c in walk(container) if isinstance(c, ft.IconButton) and c.data == data]
+    assert len(found) == 1, f"ícone data={data!r}: encontrados {len(found)}"
+    return found[0]
+
+
+def has_icon_data(container: Any, data: str) -> bool:
+    return any(isinstance(c, ft.IconButton) and c.data == data for c in walk(container))
+
+
+def find_clickable(container: Any, data: str) -> ft.Container:
+    found = [c for c in walk(container) if isinstance(c, ft.Container) and c.data == data]
+    assert len(found) == 1, f"clicável {data!r}: encontrados {len(found)}"
+    return found[0]
+
+
+def has_clickable(container: Any, data: str) -> bool:
+    return any(isinstance(c, ft.Container) and c.data == data for c in walk(container))
+
+
+def article_cards(container: Any) -> list[ft.Container]:
+    return [
+        c
+        for c in walk(container)
+        if isinstance(c, ft.Container) and isinstance(c.data, str) and c.data.startswith("article:")
+    ]
+
+
+def find_article_card(container: Any, title: str) -> ft.Container:
+    found = [
+        c
+        for c in article_cards(container)
+        if any(
+            isinstance(t, ft.Text) and t.value == title for t in walk(c)
+        )
+    ]
+    assert len(found) == 1, f"cartão {title!r}: encontrados {len(found)}"
+    return found[0]
+
+
+def find_count(container: Any, key: str) -> str:
+    found = [
+        c
+        for c in walk(container)
+        if isinstance(c, ft.Text) and c.data == f"count:{key}"
+    ]
+    assert len(found) == 1, f"contador {key!r}: encontrados {len(found)}"
+    assert isinstance(found[0].value, str)
+    return found[0].value
 
 
 def find_checkbox(container: Any, label: str) -> ft.Checkbox:
@@ -154,9 +211,25 @@ def find_checkbox(container: Any, label: str) -> ft.Checkbox:
     return found[0]
 
 
+def has_checkbox(container: Any, label: str) -> bool:
+    return any(isinstance(c, ft.Checkbox) and c.label == label for c in walk(container))
+
+
 def click(control: Any) -> None:
     assert control.on_click is not None
     control.on_click()
+
+
+def open_add_feed(page: FakePage) -> Any:
+    click(find_button(root(page), "Adicionar fonte"))
+    assert page.dialog is not None
+    return page.dialog
+
+
+def open_settings(page: FakePage) -> Any:
+    click(find_button(root(page), "Configurações"))
+    assert page.dialog is not None
+    return page.dialog
 
 
 class FakeServerClient:
@@ -313,120 +386,207 @@ def add_rss(backend: LocalBackend, fetcher: FakeFetcher, url: str, title: str, i
     return backend.add_feed(url)
 
 
-def test_mount_renders_desktop_three_panels_in_local_mode(make_storage) -> None:
-    _app, page, _storage, _fetcher, _backend = build_local(make_storage)
+def test_mount_renders_desktop_shell_in_dark_local_mode(make_storage) -> None:
+    _app, page, storage, _fetcher, _backend = build_local(make_storage)
 
     assert page.title == "Leitor RSS"
-    assert page.theme_mode == ft.ThemeMode.LIGHT
+    assert page.theme_mode == ft.ThemeMode.DARK
+    assert storage.get_setting("theme_mode") is None
     assert page.on_resize is not None
     view = root(page)
     assert has_text(view, "Leitor RSS")
     assert has_text(view, "Modo local (sem servidor)")
     assert has_text(view, "Pronto.")
-    assert has_text(view, "Fontes")
-    assert has_text(view, "Artigos")
-    assert has_text(view, "Leitura")
-    assert has_text(view, "Todas as fontes")
-    assert has_text(view, "Não lidos: 0")
-    assert has_text(view, "Nenhuma fonte cadastrada. Adicione um feed acima.")
+    for label in ("Todas as notícias", "Não lidos", "Favoritos", "FONTES"):
+        assert has_text(view, label)
+    assert has_text(view, "0 não lidos · Mais recentes")
+    assert has_text(view, "Nenhuma fonte cadastrada. Adicione um feed.")
     assert has_text(view, "Nenhum artigo encontrado.")
     assert has_text(view, "Selecione um artigo para ler.")
-    find_button(view, "Atualizar")
-    find_button(view, "Marcar tudo como lido")
-    find_button(view, "Servidor")
-    find_button(view, "Adicionar")
-    find_icon_button(view, "Alternar tema")
-    assert find_checkbox(view, "Somente favoritos").value is False
+    search = find_hint_field(view, SEARCH_HINT)
+    topbar = next(
+        c
+        for c in walk(view)
+        if isinstance(c, ft.Row) and any(child is search for child in c.controls)
+    )
+    assert has_text(topbar, "Modo local (sem servidor)") is False
+    assert isinstance(find_button(view, "Atualizar"), ft.TextButton)
+    assert isinstance(find_button(view, "Configurações"), ft.TextButton)
+    assert isinstance(find_button(view, "Adicionar fonte"), ft.FilledButton)
+    find_icon_button(view, "Marcar tudo como lido")
+    assert find_count(view, "all") == "0"
+    assert find_count(view, "unread") == "0"
+    assert find_count(view, "starred") == "0"
+    assert find_clickable(view, "nav:all").bgcolor is not None
+    assert find_clickable(view, "nav:unread").bgcolor is None
+    assert find_clickable(view, "nav:starred").bgcolor is None
     assert has_button(view, "Voltar às fontes") is False
 
 
-def test_add_feed_shows_articles_and_handles_errors(make_storage) -> None:
-    _app, page, _storage, fetcher, _backend = build_local(make_storage)
+def test_desktop_layout_uses_logical_width_and_caps_reader(make_storage) -> None:
+    page = FakePage(width=1280)
+    page.media = SimpleNamespace(device_pixel_ratio=1.25)
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    add_rss(backend, fetcher, "https://a.example.com/rss", "Fonte A", [("a1", "Item A", "Resumo A")])
+    RssApp(page, storage, backend).mount()
+
     view = root(page)
-    field = find_field(view, "URL do feed")
+    assert has_text(view, "Item A")
+    assert root(page).width == 1024
+    reader = find_clickable(view, "reader-content")
+    assert reader.width == 426
+    assert root(page).content.horizontal_alignment == ft.CrossAxisAlignment.STRETCH
+    search = find_hint_field(view, SEARCH_HINT)
+    topbar = next(
+        c
+        for c in walk(view)
+        if isinstance(c, ft.Row) and any(child is search for child in c.controls)
+    )
+    assert topbar.tight is True
 
-    field.value = "ftp://invalido.example.com/rss"
-    field.on_submit()
+
+def test_compact_breakpoint_uses_logical_pixel_width(make_storage) -> None:
+    page = FakePage(width=1000)
+    page.media = SimpleNamespace(device_pixel_ratio=1.25)
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    add_rss(backend, fetcher, "https://a.example.com/rss", "Fonte A", [("a1", "Item A", "Resumo A")])
+    RssApp(page, storage, backend).mount()
+
+    assert article_cards(root(page)) == []
+    assert root(page).width == 800
+    assert has_button(root(page), "Voltar às fontes") is False
+
+    page.resize(1200)
     view = root(page)
-    assert has_text(view, "Use uma URL http:// ou https://.")
-    assert find_field(view, "URL do feed").value == "ftp://invalido.example.com/rss"
+    assert root(page).width == 960
+    assert has_text(view, "Todas as notícias")
+    assert find_article_card(view, "Item A")
+    assert has_button(view, "Voltar às fontes") is False
 
-    fetcher.responses["https://a.example.com/rss"] = rss_bytes("Fonte A", [("a1", "Notícias de Robótica", "Braços mecânicos")])
-    field = find_field(root(page), "URL do feed")
-    field.value = "https://a.example.com/rss"
-    click(find_button(root(page), "Adicionar"))
+    page.resize(1400)
+    assert root(page).width == 1120
+    assert has_text(root(page), "Todas as notícias")
 
+
+def test_unknown_width_renders_desktop_with_max_reader_width(make_storage) -> None:
+    page = FakePage(width=None)
+    storage = make_storage()
+    backend = LocalBackend(storage, FakeFetcher())
+    RssApp(page, storage, backend).mount()
+
+    view = root(page)
+    assert has_text(view, "Todas as notícias")
+    assert find_clickable(view, "reader-content").width == 720
+    assert has_checkbox(view, "Somente não lidos") is False
+
+
+def test_add_feed_dialog_validates_adds_duplicate_and_cancels(make_storage) -> None:
+    _app, page, _storage, fetcher, backend = build_local(make_storage)
+    dialog = open_add_feed(page)
+    assert has_text(dialog, "Adicionar fonte")
+    find_field(dialog, "URL do feed").value = "ftp://invalido.example.com/rss"
+    click(find_button(dialog, "Adicionar"))
+    assert page.dialog is dialog
+    assert has_text(dialog, "Use uma URL http:// ou https://.")
+    assert find_field(dialog, "URL do feed").value == "ftp://invalido.example.com/rss"
+
+    fetcher.responses["https://a.example.com/rss"] = rss_bytes(
+        "Fonte A", [("a1", "Notícias de Robótica", "Braços mecânicos")]
+    )
+    find_field(dialog, "URL do feed").value = "https://a.example.com/rss"
+    find_field(dialog, "URL do feed").on_submit()
+    assert page.dialog is None
     view = root(page)
     assert has_text(view, "Fonte adicionada: Fonte A")
-    assert find_field(view, "URL do feed").value == ""
-    assert has_text(view, "Fonte A")
-    assert has_text(view, "Não lidos: 1")
-    assert has_text(view, "Notícias de Robótica")
-    tile = find_tile(view, "Notícias de Robótica")
-    assert tile.subtitle.value.endswith("• Não lido")
+    assert find_count(view, "all") == "1"
+    assert find_count(view, "unread") == "1"
+    feed_a = backend.list_feeds()[0]
+    assert find_count(view, f"feed:{feed_a.id}") == "1"
+    card = find_article_card(view, "Notícias de Robótica")
+    assert has_text(card, "Não lido")
+    assert find_clickable(view, f"nav:feed:{feed_a.id}").bgcolor is not None
 
-    field = find_field(root(page), "URL do feed")
-    field.value = "https://a.example.com/rss"
-    click(find_button(root(page), "Adicionar"))
-    assert has_text(root(page), "Esta fonte já está cadastrada.")
+    dialog = open_add_feed(page)
+    find_field(dialog, "URL do feed").value = "https://a.example.com/rss"
+    click(find_button(dialog, "Adicionar"))
+    assert page.dialog is dialog
+    assert has_text(dialog, "Esta fonte já está cadastrada.")
 
-    fetcher.responses["https://erro.example.com/rss"] = FetchError("A fonte respondeu com erro HTTP 500.")
-    field = find_field(root(page), "URL do feed")
-    field.value = "https://erro.example.com/rss"
-    click(find_button(root(page), "Adicionar"))
-    assert has_text(root(page), "A fonte respondeu com erro HTTP 500.")
+    fetcher.responses["https://erro.example.com/rss"] = FetchError(
+        "A fonte respondeu com erro HTTP 500."
+    )
+    find_field(dialog, "URL do feed").value = "https://erro.example.com/rss"
+    click(find_button(dialog, "Adicionar"))
+    assert page.dialog is dialog
+    assert has_text(dialog, "A fonte respondeu com erro HTTP 500.")
+
+    click(find_button(dialog, "Cancelar"))
+    assert page.dialog is None
 
 
-def test_select_feed_and_article_shows_detail_and_toggles_read(make_storage, rss_xml: bytes) -> None:
+def test_select_feed_article_detail_and_toggle_read(make_storage, rss_xml: bytes) -> None:
     page = FakePage()
     storage = make_storage()
     fetcher = FakeFetcher()
     fetcher.responses["https://ciencia.example.com/rss"] = rss_xml
     backend = LocalBackend(storage, fetcher)
-    backend.add_feed("https://ciencia.example.com/rss")
-    app = RssApp(page, storage, backend)
-    app.mount()
+    feed_ciencia = backend.add_feed("https://ciencia.example.com/rss")
+    RssApp(page, storage, backend).mount()
 
-    click(find_tile(root(page), "Ciência Hoje"))
     view = root(page)
     assert has_text(view, "Foguete reutilizável testado")
-    assert has_text(view, "Robótica na indústria")
-    assert find_tile(view, "Ciência Hoje").selected is True
-
-    click(find_tile(view, "Foguete reutilizável testado"))
+    click(find_clickable(view, f"nav:feed:{feed_ciencia.id}"))
     view = root(page)
-    assert has_text(view, "Foguete reutilizável testado")
-    assert has_text(view, "Ciência Hoje • 24/12/2026 12:00 UTC")
+    assert has_text(view, "2 não lidos · Mais recentes")
+    assert find_clickable(view, f"nav:feed:{feed_ciencia.id}").bgcolor is not None
+    assert len(article_cards(view)) == 2
+    card = find_article_card(view, "Foguete reutilizável testado")
+    assert has_text(card, "Ciência Hoje")
+    assert has_text(card, "Não lido")
+    assert [c for c in walk(card) if isinstance(c, ft.Image)]
+
+    click(card)
+    view = root(page)
+    assert has_text(view, "Ciência Hoje • 24/12/2026 12:00 UTC • 1 min de leitura")
     assert has_text(view, "Temas: Espaço, Engenharia")
     assert has_text(view, "Um foguete pousou com sucesso.")
-    images = [c for c in walk(view) if isinstance(c, ft.Image)]
-    assert [image.src for image in images] == ["https://cdn.example.com/foguete.jpg"]
-    find_button(view, "Marcar como lido")
-    find_button(view, "Abrir link")
+    detail_images = [
+        c
+        for c in walk(view)
+        if isinstance(c, ft.Image) and getattr(c, "data", None) == "detail-image"
+    ]
+    assert [image.src for image in detail_images] == ["https://cdn.example.com/foguete.jpg"]
+    assert find_article_card(view, "Foguete reutilizável testado").bgcolor is not None
+    read_button = find_icon_data(view, "detail-read")
+    assert read_button.tooltip == "Marcar como lido"
 
-    click(find_button(view, "Marcar como lido"))
+    click(read_button)
     view = root(page)
     assert has_text(view, "Artigo marcado como lido.")
-    assert has_text(view, "Lido")
-    find_button(view, "Marcar como não lido")
-    assert find_tile(view, "Foguete reutilizável testado").subtitle.value.endswith("• Lido")
-    assert find_tile(view, "Ciência Hoje").subtitle.value == "Não lidos: 1"
-    assert find_tile(view, "Todas as fontes").subtitle.value == "Não lidos: 1"
+    assert has_exact_text(view, "Lido")
+    assert find_icon_data(view, "detail-read").tooltip == "Marcar como não lido"
+    assert find_count(view, "unread") == "1"
+    assert find_count(view, f"feed:{feed_ciencia.id}") == "1"
+    assert has_text(find_article_card(view, "Foguete reutilizável testado"), "Lido")
     assert backend.list_articles(unread_only=True)[0].guid == "artigo-2"
 
-    click(find_button(view, "Marcar como não lido"))
+    click(find_icon_data(view, "detail-read"))
     view = root(page)
     assert has_text(view, "Artigo marcado como não lido.")
-    assert find_tile(view, "Foguete reutilizável testado").subtitle.value.endswith("• Não lido")
-    assert find_tile(view, "Ciência Hoje").subtitle.value == "Não lidos: 2"
-
-    click(find_tile(view, "Todas as fontes"))
+    assert find_count(view, "unread") == "2"
+    assert find_count(view, f"feed:{feed_ciencia.id}") == "2"
+    click(find_clickable(view, "nav:all"))
     view = root(page)
-    assert find_tile(view, "Todas as fontes").selected is True
+    assert find_clickable(view, "nav:all").bgcolor is not None
     assert has_text(view, "Robótica na indústria")
+    assert has_text(view, "Foguete reutilizável testado")
 
 
-def test_detail_without_extras_hides_link_and_shows_fallbacks(make_storage) -> None:
+def test_detail_fallbacks_and_singular_unread_subtitle(make_storage) -> None:
     page = FakePage()
     storage = make_storage()
     fetcher = FakeFetcher()
@@ -437,68 +597,92 @@ def test_detail_without_extras_hides_link_and_shows_fallbacks(make_storage) -> N
         b"</channel></rss>"
     )
     fetcher.responses["https://simples.example.com/rss"] = rss
-    backend.add_feed("https://simples.example.com/rss")
+    feed_simples = backend.add_feed("https://simples.example.com/rss")
     RssApp(page, storage, backend).mount()
 
-    click(find_tile(root(page), "Simples"))
+    click(find_clickable(root(page), f"nav:feed:{feed_simples.id}"))
     view = root(page)
-    click(find_tile(view, "Sem extras"))
+    assert has_text(view, "1 não lido · Mais recentes")
+    card = find_article_card(view, "Sem extras")
+    assert [c for c in walk(card) if isinstance(c, ft.Image)] == []
+    click(card)
     view = root(page)
     assert has_text(view, "Sem temas")
     assert has_text(view, "Sem resumo.")
-    assert has_button(view, "Abrir link") is False
-    assert [c for c in walk(view) if isinstance(c, ft.Image)] == []
+    assert has_text(view, "1 min de leitura")
+    assert has_icon_data(view, "detail-open") is False
+    assert [
+        c
+        for c in walk(view)
+        if isinstance(c, ft.Image) and getattr(c, "data", None) == "detail-image"
+    ] == []
 
 
-def test_search_and_unread_filter_filter_articles(make_storage) -> None:
+def test_search_and_navigation_filters_update_articles(make_storage) -> None:
     page = FakePage()
     storage = make_storage()
     fetcher = FakeFetcher()
     backend = LocalBackend(storage, fetcher)
-    add_rss(backend, fetcher, "https://a.example.com/rss", "Ciência Hoje", [("a1", "Notícias de Robótica", "Braços mecânicos")])
+    add_rss(
+        backend,
+        fetcher,
+        "https://a.example.com/rss",
+        "Ciência Hoje",
+        [("a1", "Notícias de Robótica", "Braços mecânicos")],
+    )
     add_rss(backend, fetcher, "https://b.example.com/rss", "Esportes", [("b1", "Futebol", "Campeonato")])
     RssApp(page, storage, backend).mount()
 
     view = root(page)
-    search = find_field(view, "Buscar")
+    search = find_hint_field(view, SEARCH_HINT)
     search.value = "noticias robotica"
     search.on_change()
     view = root(page)
     assert has_text(view, "Notícias de Robótica")
     assert has_text(view, "Futebol") is False
 
-    search = find_field(view, "Buscar")
+    search = find_hint_field(view, SEARCH_HINT)
     search.value = "campeonato"
     search.on_change()
     view = root(page)
     assert has_text(view, "Futebol")
     assert has_text(view, "Notícias de Robótica") is False
 
-    search = find_field(view, "Buscar")
+    search = find_hint_field(view, SEARCH_HINT)
     search.value = "inexistente"
     search.on_change()
     assert has_text(root(page), "Nenhum artigo encontrado.")
 
-    search = find_field(root(page), "Buscar")
+    search = find_hint_field(root(page), SEARCH_HINT)
     search.value = ""
     search.on_change()
-    view = root(page)
     first = next(a for a in backend.list_articles() if a.guid == "a1")
     backend.set_read(first.id, True)
 
-    checkbox = find_checkbox(view, "Somente não lidos")
-    checkbox.value = True
-    checkbox.on_change()
+    click(find_clickable(root(page), "nav:unread"))
     view = root(page)
+    assert has_text(view, "Não lidos")
+    assert has_text(view, "1 não lido · Mais recentes")
     assert has_text(view, "Futebol")
     assert has_text(view, "Notícias de Robótica") is False
+    assert has_checkbox(view, "Somente não lidos") is False
 
-    checkbox = find_checkbox(view, "Somente não lidos")
-    checkbox.value = False
-    checkbox.on_change()
+    click(find_article_card(view, "Futebol"))
+    view = root(page)
+    assert find_icon_data(view, "detail-read").tooltip == "Marcar como lido"
+    click(find_icon_data(view, "detail-read"))
+    view = root(page)
+    assert has_text(view, "Artigo marcado como lido.")
+    assert has_text(view, "Nenhum artigo encontrado.")
+    assert has_text(view, "Selecione um artigo para ler.")
+    assert has_icon_data(view, "detail-read") is False
+    assert find_count(view, "unread") == "0"
+
+    click(find_clickable(view, "nav:all"))
     view = root(page)
     assert has_text(view, "Futebol")
     assert has_text(view, "Notícias de Robótica")
+    assert has_text(view, "0 não lidos · Mais recentes")
 
 
 def test_refresh_shows_success_partial_and_failure_messages(make_storage) -> None:
@@ -530,7 +714,8 @@ def test_refresh_shows_success_partial_and_failure_messages(make_storage) -> Non
     assert has_text(root(page), "Atualizado: nenhum artigo novo.")
 
     fetcher.responses[url_a] = rss_bytes(
-        "Fonte A", [("a1", "Item A", "Resumo A"), ("a2", "Item A2", "Resumo A2"), ("a3", "Item A3", "Resumo A3")]
+        "Fonte A",
+        [("a1", "Item A", "Resumo A"), ("a2", "Item A2", "Resumo A2"), ("a3", "Item A3", "Resumo A3")],
     )
     click(find_button(root(page), "Atualizar"))
     assert has_text(root(page), "Atualizado: 1 novo artigo.")
@@ -563,27 +748,33 @@ def test_mark_all_read_respects_selected_feed_and_updates_counts(make_storage) -
     fetcher = FakeFetcher()
     backend = LocalBackend(storage, fetcher)
     feed_a = add_rss(backend, fetcher, "https://a.example.com/rss", "Fonte A", [("a1", "Item A", "Resumo A")])
-    add_rss(backend, fetcher, "https://b.example.com/rss", "Fonte B", [("b1", "Item B", "Resumo B"), ("b2", "Item B2", "Resumo B2")])
+    feed_b = add_rss(
+        backend,
+        fetcher,
+        "https://b.example.com/rss",
+        "Fonte B",
+        [("b1", "Item B", "Resumo B"), ("b2", "Item B2", "Resumo B2")],
+    )
     RssApp(page, storage, backend).mount()
 
-    click(find_tile(root(page), "Fonte A"))
-    click(find_button(root(page), "Marcar tudo como lido"))
+    click(find_clickable(root(page), f"nav:feed:{feed_a.id}"))
+    click(find_icon_button(root(page), "Marcar tudo como lido"))
     view = root(page)
     assert has_text(view, "1 artigo marcado como lido.")
-    assert find_tile(view, "Fonte A").subtitle.value == "Não lidos: 0"
-    assert find_tile(view, "Fonte B").subtitle.value == "Não lidos: 2"
-    assert find_tile(view, "Todas as fontes").subtitle.value == "Não lidos: 2"
+    assert find_count(view, f"feed:{feed_a.id}") == "0"
+    assert find_count(view, f"feed:{feed_b.id}") == "2"
+    assert find_count(view, "unread") == "2"
 
-    click(find_button(view, "Marcar tudo como lido"))
+    click(find_icon_button(view, "Marcar tudo como lido"))
     assert has_text(root(page), "Nenhum artigo para marcar como lido.")
 
-    click(find_tile(root(page), "Todas as fontes"))
-    click(find_button(root(page), "Marcar tudo como lido"))
+    click(find_clickable(root(page), "nav:all"))
+    click(find_icon_button(root(page), "Marcar tudo como lido"))
     view = root(page)
     assert has_text(view, "2 artigos marcados como lidos.")
-    assert find_tile(view, "Fonte B").subtitle.value == "Não lidos: 0"
+    assert find_count(view, f"feed:{feed_b.id}") == "0"
+    assert find_count(view, "unread") == "0"
     assert backend.unread_counts() == {}
-    assert feed_a.id
 
 
 def test_remove_feed_selected_and_unselected(make_storage) -> None:
@@ -591,25 +782,27 @@ def test_remove_feed_selected_and_unselected(make_storage) -> None:
     storage = make_storage()
     fetcher = FakeFetcher()
     backend = LocalBackend(storage, fetcher)
-    add_rss(backend, fetcher, "https://a.example.com/rss", "Fonte A", [("a1", "Item A", "Resumo A")])
-    add_rss(backend, fetcher, "https://b.example.com/rss", "Fonte B", [("b1", "Item B", "Resumo B")])
+    feed_a = add_rss(backend, fetcher, "https://a.example.com/rss", "Fonte A", [("a1", "Item A", "Resumo A")])
+    feed_b = add_rss(backend, fetcher, "https://b.example.com/rss", "Fonte B", [("b1", "Item B", "Resumo B")])
     RssApp(page, storage, backend).mount()
 
-    click(find_tile(root(page), "Fonte A"))
+    click(find_clickable(root(page), f"nav:feed:{feed_a.id}"))
     view = root(page)
     click(find_icon_button(view, "Remover Fonte B"))
     view = root(page)
     assert has_text(view, "Fonte removida.")
     assert has_text(view, "Fonte A")
-    assert has_text(view, "Fonte B") is False
     assert has_text(view, "Item B") is False
-    assert find_tile(view, "Fonte A").selected is True
+    assert find_clickable(view, f"nav:feed:{feed_a.id}").bgcolor is not None
+    assert find_count(view, "all") == "1"
 
     click(find_icon_button(view, "Remover Fonte A"))
     view = root(page)
-    assert has_text(view, "Nenhuma fonte cadastrada. Adicione um feed acima.")
-    assert find_tile(view, "Todas as fontes").selected is True
+    assert has_text(view, "Nenhuma fonte cadastrada. Adicione um feed.")
+    assert find_clickable(view, "nav:all").bgcolor is not None
     assert has_text(view, "Nenhum artigo encontrado.")
+    assert find_count(view, "all") == "0"
+    assert has_clickable(view, f"nav:feed:{feed_b.id}") is False
 
 
 def test_compact_navigation_flow_and_resize(make_storage, rss_xml: bytes) -> None:
@@ -618,144 +811,168 @@ def test_compact_navigation_flow_and_resize(make_storage, rss_xml: bytes) -> Non
     fetcher = FakeFetcher()
     fetcher.responses["https://ciencia.example.com/rss"] = rss_xml
     backend = LocalBackend(storage, fetcher)
-    backend.add_feed("https://ciencia.example.com/rss")
+    feed_ciencia = backend.add_feed("https://ciencia.example.com/rss")
     RssApp(page, storage, backend).mount()
 
     view = root(page)
-    assert has_text(view, "Fontes")
-    assert has_text(view, "Artigos") is False
-    assert has_text(view, "Voltar às fontes") is False
+    assert has_text(view, "FONTES")
+    assert has_clickable(view, "nav:all")
+    assert has_button(view, "Voltar às fontes") is False
+    assert article_cards(view) == []
+    find_hint_field(view, SEARCH_HINT)
+    find_icon_button(view, "Atualizar")
+    find_icon_button(view, "Configurações")
+    assert isinstance(find_button(view, "Adicionar fonte"), ft.FilledButton)
 
-    click(find_tile(view, "Ciência Hoje"))
+    click(find_clickable(view, f"nav:feed:{feed_ciencia.id}"))
     view = root(page)
-    assert has_text(view, "Artigos")
-    assert has_text(view, "Fontes") is False
+    assert has_text(view, "Ciência Hoje")
     assert has_button(view, "Voltar às fontes")
+    assert has_clickable(view, "nav:all") is False
     assert has_text(view, "Foguete reutilizável testado")
 
-    click(find_tile(view, "Foguete reutilizável testado"))
+    click(find_article_card(view, "Foguete reutilizável testado"))
     view = root(page)
-    assert has_text(view, "Leitura")
-    assert has_text(view, "Foguete reutilizável testado")
     assert has_button(view, "Voltar aos artigos")
+    assert has_icon_data(view, "detail-read")
+    assert has_button(view, "Voltar às fontes") is False
 
     click(find_button(view, "Voltar aos artigos"))
     view = root(page)
-    assert has_text(view, "Artigos")
     assert has_button(view, "Voltar às fontes")
+    assert has_text(view, "Foguete reutilizável testado")
+    assert has_icon_data(view, "detail-read") is False
 
     click(find_button(view, "Voltar às fontes"))
     view = root(page)
-    assert has_text(view, "Fontes")
-    assert has_text(view, "Artigos") is False
+    assert has_text(view, "FONTES")
+    assert has_clickable(view, "nav:all")
+    assert has_button(view, "Voltar às fontes") is False
 
     page.resize(500)
-    assert has_text(root(page), "Fontes")
+    assert has_clickable(root(page), "nav:all")
 
     page.resize(1200)
     view = root(page)
-    assert has_text(view, "Fontes")
-    assert has_text(view, "Artigos")
-    assert has_text(view, "Leitura")
+    assert has_clickable(view, "nav:all")
+    assert has_text(view, "Foguete reutilizável testado")
+    assert has_icon_data(view, "detail-read")
     assert has_button(view, "Voltar às fontes") is False
 
     page.resize(500)
     view = root(page)
-    assert has_text(view, "Fontes")
-    assert has_text(view, "Artigos") is False
+    assert has_clickable(view, "nav:all")
+    assert has_button(view, "Voltar às fontes") is False
 
 
-def test_compact_article_view_toggle_unread_filter(make_storage) -> None:
+def test_compact_navigation_unread_filter(make_storage) -> None:
     page = FakePage(width=500)
     storage = make_storage()
     fetcher = FakeFetcher()
     backend = LocalBackend(storage, fetcher)
-    add_rss(backend, fetcher, "https://a.example.com/rss", "Fonte A", [("a1", "Primeiro artigo", "Resumo A"), ("a2", "Segundo artigo", "Resumo A2")])
+    add_rss(
+        backend,
+        fetcher,
+        "https://a.example.com/rss",
+        "Fonte A",
+        [("a1", "Primeiro artigo", "Resumo A"), ("a2", "Segundo artigo", "Resumo A2")],
+    )
     first = next(a for a in backend.list_articles() if a.guid == "a1")
     backend.set_read(first.id, True)
     RssApp(page, storage, backend).mount()
 
-    click(find_tile(root(page), "Fonte A"))
+    click(find_clickable(root(page), "nav:unread"))
     view = root(page)
-    assert has_text(view, "Primeiro artigo")
-    assert has_text(view, "Segundo artigo")
-    checkbox = find_checkbox(view, "Somente não lidos")
-    checkbox.value = True
-    checkbox.on_change()
-    view = root(page)
+    assert has_button(view, "Voltar às fontes")
+    assert has_text(view, "Não lidos")
+    assert has_text(view, "1 não lido · Mais recentes")
     assert has_text(view, "Primeiro artigo") is False
     assert has_text(view, "Segundo artigo")
 
 
-def test_theme_toggle_switches_mode_icon_and_persists_between_sessions(make_storage) -> None:
-    app, page, storage, _fetcher, backend = build_local(make_storage)
-    view = root(page)
-    button = find_icon_button(view, "Alternar tema")
-    assert button.icon == ft.Icons.DARK_MODE
-    assert storage.get_setting("theme_mode") is None
-
-    click(button)
+def test_theme_in_settings_persists_and_restores_between_sessions(make_storage) -> None:
+    _app, page, storage, _fetcher, backend = build_local(make_storage)
     assert page.theme_mode == ft.ThemeMode.DARK
-    assert find_icon_button(root(page), "Alternar tema").icon == ft.Icons.LIGHT_MODE
-    assert storage.get_setting("theme_mode") == "dark"
+    dark_background = root(page).bgcolor
 
-    click(find_icon_button(root(page), "Alternar tema"))
+    dialog = open_settings(page)
+    assert has_text(dialog, "Configurações")
+    assert has_text(dialog, "Tema atual: escuro")
+    click(find_button(dialog, "Usar tema claro"))
     assert page.theme_mode == ft.ThemeMode.LIGHT
-    assert find_icon_button(root(page), "Alternar tema").icon == ft.Icons.DARK_MODE
     assert storage.get_setting("theme_mode") == "light"
+    assert root(page).bgcolor != dark_background
+    assert has_text(page.dialog, "Tema atual: claro")
+    find_button(page.dialog, "Usar tema escuro")
 
-    click(find_icon_button(root(page), "Alternar tema"))
-    restored_page = FakePage()
-    RssApp(restored_page, storage, backend).mount()
-    assert restored_page.theme_mode == ft.ThemeMode.DARK
-    assert find_icon_button(root(restored_page), "Alternar tema").icon == ft.Icons.LIGHT_MODE
+    click(find_button(page.dialog, "Usar tema escuro"))
+    assert page.theme_mode == ft.ThemeMode.DARK
+    assert storage.get_setting("theme_mode") == "dark"
+    assert root(page).bgcolor == dark_background
+    assert has_text(page.dialog, "Tema atual: escuro")
+    click(find_button(page.dialog, "Cancelar"))
+    assert page.dialog is None
+
+    dark_page = FakePage()
+    RssApp(dark_page, storage, backend).mount()
+    assert dark_page.theme_mode == ft.ThemeMode.DARK
+
+    storage.set_setting("theme_mode", "light")
+    light_page = FakePage()
+    RssApp(light_page, storage, backend).mount()
+    assert light_page.theme_mode == ft.ThemeMode.LIGHT
+    assert root(light_page).bgcolor != dark_background
+    light_dialog = open_settings(light_page)
+    assert has_text(light_dialog, "Tema atual: claro")
+    find_button(light_dialog, "Usar tema escuro")
+    click(find_button(light_dialog, "Cancelar"))
 
     storage.set_setting("theme_mode", "valor-invalido")
     invalid_page = FakePage()
     RssApp(invalid_page, storage, backend).mount()
-    assert invalid_page.theme_mode == ft.ThemeMode.LIGHT
-    assert find_icon_button(root(invalid_page), "Alternar tema").icon == ft.Icons.DARK_MODE
-    assert app
+    assert invalid_page.theme_mode == ft.ThemeMode.DARK
 
 
-def test_toggle_favorite_from_tile_and_detail_updates_ui(make_storage) -> None:
+def test_toggle_favorite_from_card_and_detail_updates_ui(make_storage) -> None:
     page = FakePage()
     storage = make_storage()
     fetcher = FakeFetcher()
     backend = LocalBackend(storage, fetcher)
     add_rss(backend, fetcher, "https://a.example.com/rss", "Ciência Hoje", [("a1", "Foguete", "Resumo")])
+    target = backend.list_articles()[0]
     RssApp(page, storage, backend).mount()
 
     view = root(page)
-    assert find_checkbox(view, "Somente favoritos").value is False
-    tile = find_tile(view, "Foguete")
-    assert tile.trailing.icon == ft.Icons.STAR_BORDER
-    assert tile.trailing.tooltip == "Adicionar aos favoritos"
+    star = find_icon_data(view, f"star:{target.id}")
+    assert star.icon == ft.Icons.STAR_BORDER
+    assert star.tooltip == "Adicionar aos favoritos"
 
-    click(find_icon_button(view, "Adicionar aos favoritos"))
+    click(star)
     view = root(page)
     assert has_text(view, "Artigo adicionado aos favoritos.")
-    tile = find_tile(view, "Foguete")
-    assert tile.trailing.icon == ft.Icons.STAR
-    assert tile.trailing.tooltip == "Remover dos favoritos"
+    star = find_icon_data(view, f"star:{target.id}")
+    assert star.icon == ft.Icons.STAR
+    assert star.tooltip == "Remover dos favoritos"
+    assert find_count(view, "starred") == "1"
     assert backend.list_articles(starred_only=True)[0].guid == "a1"
 
-    click(find_tile(view, "Foguete"))
+    click(find_article_card(view, "Foguete"))
     view = root(page)
-    assert has_text(view, "Favorito")
-    find_button(view, "Remover dos favoritos")
-    click(find_button(view, "Remover dos favoritos"))
+    assert has_exact_text(view, "Favorito")
+    detail_star = find_icon_data(view, "detail-star")
+    assert detail_star.tooltip == "Remover dos favoritos"
+
+    click(detail_star)
     view = root(page)
     assert has_text(view, "Artigo removido dos favoritos.")
-    assert has_text(view, "Favorito") is False
-    find_button(view, "Adicionar aos favoritos")
-    tile = find_tile(view, "Foguete")
-    assert tile.trailing.icon == ft.Icons.STAR_BORDER
-    assert tile.trailing.tooltip == "Adicionar aos favoritos"
+    assert has_exact_text(view, "Favorito") is False
+    assert find_icon_data(view, "detail-star").tooltip == "Adicionar aos favoritos"
+    assert find_icon_data(view, f"star:{target.id}").icon == ft.Icons.STAR_BORDER
+    assert find_count(view, "starred") == "0"
     assert backend.list_articles(starred_only=True) == []
 
 
-def test_starred_only_checkbox_combines_with_unread_filter(make_storage) -> None:
+def test_favorites_view_and_contextual_unread_refinement(make_storage) -> None:
     page = FakePage()
     storage = make_storage()
     fetcher = FakeFetcher()
@@ -771,39 +988,71 @@ def test_starred_only_checkbox_combines_with_unread_filter(make_storage) -> None
     assert backend.set_starred(favorite.id, True) is True
     RssApp(page, storage, backend).mount()
 
-    checkbox = find_checkbox(root(page), "Somente favoritos")
+    click(find_clickable(root(page), "nav:starred"))
+    view = root(page)
+    assert has_text(view, "Favoritos")
+    assert has_text(view, "1 não lido · Mais recentes")
+    assert has_text(view, "Favorito Um")
+    assert has_text(view, "Outro Artigo") is False
+    checkbox = find_checkbox(view, "Somente não lidos")
+    assert checkbox.value is False
+
+    click(find_article_card(view, "Favorito Um"))
+    view = root(page)
+    click(find_icon_data(view, "detail-read"))
+    view = root(page)
+    assert has_text(view, "Artigo marcado como lido.")
+    assert has_exact_text(view, "Lido")
+    assert has_text(view, "0 não lidos · Mais recentes")
+    assert has_text(view, "Favorito Um")
+
+    checkbox = find_checkbox(view, "Somente não lidos")
     checkbox.value = True
     checkbox.on_change()
     view = root(page)
-    assert has_text(view, "Favorito Um")
-    assert has_text(view, "Outro Artigo") is False
-
-    click(find_tile(view, "Favorito Um"))
-    click(find_button(root(page), "Marcar como lido"))
-    view = root(page)
-    assert has_text(view, "Favorito Um")
-    assert has_text(view, "Lido")
-
-    unread = find_checkbox(view, "Somente não lidos")
-    unread.value = True
-    unread.on_change()
-    view = root(page)
     assert has_text(view, "Nenhum artigo encontrado.")
-    assert has_text(view, "Favorito Um") is False
+    assert has_text(view, "Selecione um artigo para ler.")
 
-    starred = find_checkbox(view, "Somente favoritos")
-    starred.value = False
-    starred.on_change()
+    checkbox = find_checkbox(view, "Somente não lidos")
+    checkbox.value = False
+    checkbox.on_change()
     view = root(page)
-    assert has_text(view, "Outro Artigo")
-    assert has_text(view, "Favorito Um") is False
+    assert has_text(view, "Favorito Um")
 
-    unread = find_checkbox(view, "Somente não lidos")
-    unread.value = False
-    unread.on_change()
+    click(find_clickable(view, "nav:all"))
     view = root(page)
     assert has_text(view, "Favorito Um")
     assert has_text(view, "Outro Artigo")
+    assert has_checkbox(view, "Somente não lidos") is False
+
+
+def test_feed_view_contextual_unread_filter(make_storage) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    feed_a = add_rss(
+        backend,
+        fetcher,
+        "https://a.example.com/rss",
+        "Fonte A",
+        [("a1", "Lido", "Resumo"), ("a2", "Pendente", "Resumo")],
+    )
+    first = next(a for a in backend.list_articles() if a.guid == "a1")
+    backend.set_read(first.id, True)
+    RssApp(page, storage, backend).mount()
+
+    click(find_clickable(root(page), f"nav:feed:{feed_a.id}"))
+    view = root(page)
+    assert has_text(view, "Lido")
+    assert has_text(view, "Pendente")
+    checkbox = find_checkbox(view, "Somente não lidos")
+    checkbox.value = True
+    checkbox.on_change()
+    view = root(page)
+    assert has_text(view, "Pendente")
+    assert has_text(view, "Lido") is False
+    assert has_text(view, "1 não lido · Mais recentes")
 
 
 def test_server_dialog_success_persists_only_url_and_username(make_storage, tmp_path: Path) -> None:
@@ -816,10 +1065,9 @@ def test_server_dialog_success_persists_only_url_and_username(make_storage, tmp_
     factory = ClientFactory(fake)
     RssApp(page, storage, LocalBackend(storage, FakeFetcher()), client_factory=factory).mount()
 
-    click(find_button(root(page), "Servidor"))
-    dialog = page.dialog
-    assert dialog is not None
-    assert has_text(dialog, "Conectar ao servidor FreshRSS")
+    dialog = open_settings(page)
+    assert has_text(dialog, "Configurações")
+    assert has_text(dialog, "Servidor FreshRSS")
     password_field = find_field(dialog, "Senha de API")
     assert password_field.password is True
     assert password_field.value == ""
@@ -839,15 +1087,14 @@ def test_server_dialog_success_persists_only_url_and_username(make_storage, tmp_
     assert has_text(view, "Esportes")
     assert has_text(view, "Foguete")
     assert has_text(view, "Futebol")
+    assert find_count(view, "all") == "2"
     assert storage.get_setting("server_url") == "https://rss.example.com/api/greader.php"
     assert storage.get_setting("server_username") == "luiz"
     assert storage.get_setting("server_password") is None
     db_bytes = (tmp_path / "rss.sqlite").read_bytes()
     assert b"senha-super-secreta" not in db_bytes
 
-    click(find_button(view, "Servidor"))
-    dialog = page.dialog
-    assert dialog is not None
+    dialog = open_settings(page)
     assert find_field(dialog, "URL do servidor").value == "https://rss.example.com/api/greader.php"
     assert find_field(dialog, "Usuário").value == "luiz"
     reopened_password = find_field(dialog, "Senha de API")
@@ -863,33 +1110,36 @@ def test_server_dialog_validation_and_auth_errors_keep_local_mode(make_storage) 
     storage = make_storage()
     RssApp(page, storage, LocalBackend(storage, FakeFetcher())).mount()
 
-    click(find_button(root(page), "Servidor"))
-    dialog = page.dialog
+    dialog = open_settings(page)
     find_field(dialog, "URL do servidor").value = "ftp://servidor.example.com"
     find_field(dialog, "Usuário").value = "luiz"
     find_field(dialog, "Senha de API").value = "senha"
     click(find_button(dialog, "Conectar"))
-    assert page.dialog is not None
+    assert page.dialog is dialog
     assert has_text(page.dialog, "Use uma URL http:// ou https://.")
     assert has_text(root(page), "Modo local (sem servidor)")
     assert storage.get_setting("server_url") is None
 
     click(find_button(page.dialog, "Cancelar"))
     fake = FakeServerClient()
-    fake.login_error = AuthError("O servidor recusou as credenciais. Verifique usuário e senha de API.")
+    fake.login_error = AuthError(
+        "O servidor recusou as credenciais. Verifique usuário e senha de API."
+    )
     factory = ClientFactory(fake)
     app2_page = FakePage()
     storage2 = make_storage("rss2.sqlite")
     RssApp(app2_page, storage2, LocalBackend(storage2, FakeFetcher()), client_factory=factory).mount()
-    click(find_button(root(app2_page), "Servidor"))
-    dialog = app2_page.dialog
+    dialog = open_settings(app2_page)
     find_field(dialog, "URL do servidor").value = "https://rss.example.com"
     find_field(dialog, "Usuário").value = "luiz"
     find_field(dialog, "Senha de API").value = "errada"
     click(find_button(dialog, "Conectar"))
 
-    assert app2_page.dialog is not None
-    assert has_text(app2_page.dialog, "O servidor recusou as credenciais. Verifique usuário e senha de API.")
+    assert app2_page.dialog is dialog
+    assert has_text(
+        app2_page.dialog,
+        "O servidor recusou as credenciais. Verifique usuário e senha de API.",
+    )
     assert fake.closed == 1
     assert has_text(root(app2_page), "Modo local (sem servidor)")
     assert storage2.get_setting("server_url") is None
@@ -900,7 +1150,13 @@ def test_server_reconnect_use_local_and_operation_errors(make_storage) -> None:
     storage = make_storage()
     fetcher = FakeFetcher()
     local_backend = LocalBackend(storage, fetcher)
-    add_rss(local_backend, fetcher, "https://local.example.com/rss", "Fonte Local", [("l1", "Item Local", "Resumo")])
+    add_rss(
+        local_backend,
+        fetcher,
+        "https://local.example.com/rss",
+        "Fonte Local",
+        [("l1", "Item Local", "Resumo")],
+    )
     fake1 = FakeServerClient(
         feeds=[feed("feed/1", "Ciência Hoje"), feed("feed/2", "Esportes", "https://esportes.example.com/rss")],
         articles=[article("i1", "feed/1", "Foguete"), article("i2", "feed/2", "Futebol")],
@@ -913,8 +1169,7 @@ def test_server_reconnect_use_local_and_operation_errors(make_storage) -> None:
     factory = ClientFactory(fake1, fake2)
     RssApp(page, storage, local_backend, client_factory=factory).mount()
 
-    click(find_button(root(page), "Servidor"))
-    dialog = page.dialog
+    dialog = open_settings(page)
     find_field(dialog, "URL do servidor").value = "https://rss.example.com"
     find_field(dialog, "Usuário").value = "luiz"
     find_field(dialog, "Senha de API").value = "senha"
@@ -922,37 +1177,46 @@ def test_server_reconnect_use_local_and_operation_errors(make_storage) -> None:
     assert has_text(root(page), "Foguete")
 
     fake1.quickadd_error = ServerError("O servidor recusou a assinatura da fonte.")
-    field = find_field(root(page), "URL do feed")
-    field.value = "https://nova.example.com/rss"
-    click(find_button(root(page), "Adicionar"))
-    assert has_text(root(page), "O servidor recusou a assinatura da fonte.")
+    dialog = open_add_feed(page)
+    find_field(dialog, "URL do feed").value = "https://nova.example.com/rss"
+    click(find_button(dialog, "Adicionar"))
+    assert page.dialog is dialog
+    assert has_text(dialog, "O servidor recusou a assinatura da fonte.")
+    click(find_button(dialog, "Cancelar"))
 
-    click(find_tile(root(page), "Foguete"))
+    click(find_article_card(root(page), "Foguete"))
     view = root(page)
     fake1.edit_starred_error = ServerError("Falha ao favoritar")
-    click(find_button(view, "Adicionar aos favoritos"))
+    click(find_icon_data(view, "detail-star"))
     view = root(page)
     assert has_text(view, "Falha ao favoritar")
-    assert has_text(view, "Favorito") is False
+    assert has_exact_text(view, "Favorito") is False
     fake1.edit_starred_error = None
-    click(find_button(view, "Adicionar aos favoritos"))
+    click(find_icon_data(view, "detail-star"))
     view = root(page)
     assert has_text(view, "Artigo adicionado aos favoritos.")
-    assert has_text(view, "Favorito")
-    assert find_button(view, "Remover dos favoritos")
+    assert has_exact_text(view, "Favorito")
+    assert find_icon_data(view, "detail-star").tooltip == "Remover dos favoritos"
     assert fake1.edit_starred_calls == [("i1", True), ("i1", True)]
 
     fake1.edit_error = ServerError("Falha ao editar tag")
-    click(find_button(view, "Marcar como lido"))
+    click(find_icon_data(view, "detail-read"))
     view = root(page)
     assert has_text(view, "Falha ao editar tag")
-    assert has_text(view, "Não lido")
+    assert has_exact_text(view, "Não lido")
 
     fake1.mark_error = ServerError("Falha ao marcar tudo")
-    click(find_button(view, "Marcar tudo como lido"))
+    click(find_icon_button(view, "Marcar tudo como lido"))
     view = root(page)
     assert has_text(view, "Falha ao marcar tudo")
-    assert find_tile(view, "Ciência Hoje").subtitle.value == "Não lidos: 1"
+    assert find_count(view, "feed:feed/1") == "1"
+
+    fake1.edit_error = None
+    click(find_icon_data(view, "detail-read"))
+    view = root(page)
+    assert has_text(view, "Artigo marcado como lido.")
+    assert has_exact_text(view, "Lido")
+    assert find_count(view, "feed:feed/1") == "0"
 
     fake1.unsubscribe_error = ServerError("Falha ao desassinar")
     click(find_icon_button(view, "Remover Ciência Hoje"))
@@ -968,20 +1232,19 @@ def test_server_reconnect_use_local_and_operation_errors(make_storage) -> None:
 
     fake1.list_error = None
     fake1.quickadd_error = None
-    fake1.edit_error = None
     fake1.mark_error = None
     fake1.unsubscribe_error = None
     fake1.added_feed = feed("feed/3", "Nova Fonte", "https://nova.example.com/rss")
     fake1.added_articles = [article("i3", "feed/3", "Artigo Novo")]
-    app_field = find_field(view, "URL do feed")
-    app_field.value = "https://nova.example.com/rss"
-    click(find_button(root(page), "Adicionar"))
+    dialog = open_add_feed(page)
+    find_field(dialog, "URL do feed").value = "https://nova.example.com/rss"
+    click(find_button(dialog, "Adicionar"))
+    assert page.dialog is None
     view = root(page)
     assert has_text(view, "Fonte adicionada: Nova Fonte")
     assert has_text(view, "Artigo Novo")
 
-    click(find_button(view, "Servidor"))
-    dialog = page.dialog
+    dialog = open_settings(page)
     assert find_field(dialog, "URL do servidor").value == "https://rss.example.com/api/greader.php"
     find_field(dialog, "URL do servidor").value = "https://novo.example.com"
     find_field(dialog, "Usuário").value = "luiz"
@@ -992,8 +1255,7 @@ def test_server_reconnect_use_local_and_operation_errors(make_storage) -> None:
     assert has_text(view, "Outro Artigo")
     assert storage.get_setting("server_url") == "https://novo.example.com/api/greader.php"
 
-    click(find_button(view, "Servidor"))
-    dialog = page.dialog
+    dialog = open_settings(page)
     click(find_button(dialog, "Usar modo local"))
     assert fake2.closed == 1
     view = root(page)
@@ -1002,8 +1264,8 @@ def test_server_reconnect_use_local_and_operation_errors(make_storage) -> None:
     assert has_text(view, "Fonte Local")
     assert has_text(view, "Outro Artigo") is False
 
-    click(find_button(view, "Servidor"))
-    click(find_button(page.dialog, "Usar modo local"))
+    dialog = open_settings(page)
+    click(find_button(dialog, "Usar modo local"))
     assert has_text(root(page), "Modo local ativado.")
     assert fake2.closed == 1
 
@@ -1018,9 +1280,8 @@ def test_open_link_callback_and_default_flet_launcher(make_storage, rss_xml: byt
     backend.add_feed("https://ciencia.example.com/rss")
     RssApp(page, storage, backend, open_url=opened.append).mount()
 
-    click(find_tile(root(page), "Ciência Hoje"))
-    click(find_tile(root(page), "Foguete reutilizável testado"))
-    click(find_button(root(page), "Abrir link"))
+    click(find_article_card(root(page), "Foguete reutilizável testado"))
+    click(find_icon_data(root(page), "detail-open"))
     assert opened == ["https://ciencia.example.com/foguete"]
 
     page2 = FakePage()
@@ -1030,9 +1291,8 @@ def test_open_link_callback_and_default_flet_launcher(make_storage, rss_xml: byt
     backend2 = LocalBackend(storage2, fetcher2)
     backend2.add_feed("https://ciencia.example.com/rss")
     RssApp(page2, storage2, backend2).mount()
-    click(find_tile(root(page2), "Ciência Hoje"))
-    click(find_tile(root(page2), "Foguete reutilizável testado"))
-    click(find_button(root(page2), "Abrir link"))
+    click(find_article_card(root(page2), "Foguete reutilizável testado"))
+    click(find_icon_data(root(page2), "detail-open"))
     assert len(page2.tasks) == 1
     handler, args, kwargs = page2.tasks[0]
     assert handler.__name__ == "launch_url"

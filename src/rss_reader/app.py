@@ -1,4 +1,4 @@
-"""Aplicativo Flet do Leitor RSS: layout desktop/compacto e modos local/servidor."""
+"""Aplicativo Flet do Leitor RSS: shell escuro, navegação lateral, lista e leitor."""
 
 from __future__ import annotations
 
@@ -21,11 +21,29 @@ from .local_backend import (
 )
 from .models import Article, Feed, format_date
 from .storage import Storage
+from .ui_theme import (
+    ARTICLE_LIST_WIDTH,
+    READING_MAX_WIDTH,
+    SIDEBAR_WIDTH,
+    Palette,
+    palette_for,
+)
 
 TITLE = "Leitor RSS"
-COMPACT_BREAKPOINT = 760
+COMPACT_BREAKPOINT = 900
 LOCAL_MODE_LABEL = "Modo local (sem servidor)"
 SERVER_MODE_LABEL = "Servidor FreshRSS"
+SEARCH_HINT = "Pesquisar artigos, fontes e assuntos..."
+NAV_ALL = "all"
+NAV_UNREAD = "unread"
+NAV_STARRED = "starred"
+NAV_FEED = "feed"
+
+
+def estimate_reading_minutes(text: str) -> int:
+    """Estima minutos de leitura do texto disponível (200 palavras por minuto)."""
+    words = len(text.split())
+    return max(1, (words + 199) // 200)
 
 
 class ServerClient(FreshRssApi, Protocol):
@@ -56,91 +74,81 @@ class RssApp:
         self._backend: ReaderBackend = local_backend
         self._server_client: ServerClient | None = None
         self._mode = "local"
-        self._compact = page.width is not None and page.width < COMPACT_BREAKPOINT
+        self._compact = self._is_compact()
         self._compact_view = "feeds"
+        self._nav = NAV_ALL
         self._selected_feed_id: str | None = None
         self._selected_article_id: str | None = None
         self._query = ""
         self._unread_only = False
-        self._starred_only = False
         self._status = "Pronto."
         self._feeds: list[Feed] = []
         self._articles: list[Article] = []
         self._counts: dict[str, int] = {}
+        self._total_unread = 0
+        self._all_count = 0
+        self._starred_count = 0
+        self._starred_unread = 0
+        self._view_title = "Todas as notícias"
+        self._view_unread = 0
+        self._palette: Palette = palette_for(ft.ThemeMode.DARK)
+
+    def _logical_width(self) -> float | None:
+        """Converte a largura física reportada pelo Flet em pixels lógicos (DPR)."""
+        raw = self._page.width
+        if raw is None:
+            return None
+        media = getattr(self._page, "media", None)
+        ratio = getattr(media, "device_pixel_ratio", None) or 1
+        return raw / ratio
+
+    def _is_compact(self) -> bool:
+        width = self._logical_width()
+        return width is not None and width < COMPACT_BREAKPOINT
+
+    def _reader_width(self) -> int:
+        width = self._logical_width()
+        if width is None:
+            return READING_MAX_WIDTH
+        available = int(width - SIDEBAR_WIDTH - ARTICLE_LIST_WIDTH - 48)
+        return max(280, min(READING_MAX_WIDTH, available))
 
     def mount(self) -> None:
         """Configura a página e monta os controles persistentes."""
         self._page.title = TITLE
         saved_theme = self._storage.get_setting("theme_mode")
         self._page.theme_mode = (
-            ft.ThemeMode.DARK if saved_theme == "dark" else ft.ThemeMode.LIGHT
+            ft.ThemeMode.LIGHT if saved_theme == "light" else ft.ThemeMode.DARK
         )
-        self._page.theme = ft.Theme(color_scheme_seed=ft.Colors.INDIGO)
+        self._palette = palette_for(self._page.theme_mode)
+        self._page.theme = ft.Theme(color_scheme_seed=ft.Colors.BLUE_GREY)
         self._page.padding = 0
         self._page.on_resize = self._on_resize
 
-        self._mode_badge_text = ft.Text(LOCAL_MODE_LABEL, size=12, weight=ft.FontWeight.W_600)
+        self._mode_badge_text = ft.Text(LOCAL_MODE_LABEL, size=11, weight=ft.FontWeight.W_600)
         self._mode_badge = ft.Container(
             content=self._mode_badge_text,
-            padding=ft.Padding.symmetric(horizontal=10, vertical=4),
-            border_radius=12,
-            bgcolor=ft.Colors.SECONDARY_CONTAINER,
+            padding=ft.Padding.symmetric(horizontal=10, vertical=5),
+            border_radius=14,
         )
-        self._status_text = ft.Text(self._status)
-        self._add_feed_field = ft.TextField(
-            label="URL do feed",
-            hint_text="https://exemplo.com/rss",
-            expand=True,
-            on_submit=self._on_add_feed,
-        )
-        self._add_feed_button = ft.FilledButton(
-            content="Adicionar",
-            on_click=self._on_add_feed,
-        )
+        self._status_icon = ft.Icon(ft.Icons.INFO_OUTLINE, size=13)
+        self._status_text = ft.Text(self._status, size=11, expand=True)
         self._search_field = ft.TextField(
-            label="Buscar",
-            hint_text="Título, resumo ou tema",
+            hint_text=SEARCH_HINT,
             prefix_icon=ft.Icons.SEARCH,
             expand=True,
+            dense=True,
+            border_radius=10,
+            content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
             on_change=self._on_search_change,
         )
-        self._unread_checkbox = ft.Checkbox(
+        self._unread_filter = ft.Checkbox(
             label="Somente não lidos",
             value=False,
             on_change=self._on_unread_change,
         )
-        self._starred_checkbox = ft.Checkbox(
-            label="Somente favoritos",
-            value=False,
-            on_change=self._on_starred_change,
-        )
-        self._feeds_list = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO, expand=True)
-        self._articles_list = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO, expand=True)
-        self._detail_box = ft.Column(spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
-        self._refresh_button = ft.OutlinedButton(
-            content="Atualizar",
-            icon=ft.Icons.REFRESH,
-            on_click=self._on_refresh,
-        )
-        self._mark_all_button = ft.OutlinedButton(
-            content="Marcar tudo como lido",
-            icon=ft.Icons.DONE_ALL,
-            on_click=self._on_mark_all_read,
-        )
-        self._server_button = ft.FilledButton(
-            content="Servidor",
-            icon=ft.Icons.CLOUD,
-            on_click=self._on_open_server_dialog,
-        )
-        self._theme_button = ft.IconButton(
-            icon=(
-                ft.Icons.LIGHT_MODE
-                if self._page.theme_mode == ft.ThemeMode.DARK
-                else ft.Icons.DARK_MODE
-            ),
-            tooltip="Alternar tema",
-            on_click=self._on_toggle_theme,
-        )
+        self._articles_list = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+        self._detail_box = ft.Column(spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
         self._reload()
 
     # ------------------------------------------------------------------ dados
@@ -150,16 +158,42 @@ class RssApp:
         feed_ids = {feed.id for feed in self._feeds}
         if self._selected_feed_id not in feed_ids:
             self._selected_feed_id = None
+            if self._nav == NAV_FEED:
+                self._nav = NAV_ALL
+        unread_only = self._nav == NAV_UNREAD or (
+            self._nav in (NAV_STARRED, NAV_FEED) and self._unread_only
+        )
+        starred_only = self._nav == NAV_STARRED
+        feed_id = self._selected_feed_id if self._nav == NAV_FEED else None
         self._articles = self._backend.list_articles(
-            feed_id=self._selected_feed_id,
-            unread_only=self._unread_only,
+            feed_id=feed_id,
+            unread_only=unread_only,
             query=self._query,
-            starred_only=self._starred_only,
+            starred_only=starred_only,
         )
         article_ids = {article.id for article in self._articles}
         if self._selected_article_id not in article_ids:
             self._selected_article_id = None
         self._counts = self._backend.unread_counts()
+        self._total_unread = sum(self._counts.values())
+        self._all_count = len(self._backend.list_articles())
+        starred_articles = self._backend.list_articles(starred_only=True)
+        self._starred_count = len(starred_articles)
+        self._starred_unread = sum(1 for article in starred_articles if not article.read)
+        if self._nav == NAV_UNREAD:
+            self._view_title = "Não lidos"
+            self._view_unread = self._total_unread
+        elif self._nav == NAV_STARRED:
+            self._view_title = "Favoritos"
+            self._view_unread = self._starred_unread
+        elif self._nav == NAV_FEED:
+            self._view_title = next(
+                feed.title for feed in self._feeds if feed.id == self._selected_feed_id
+            )
+            self._view_unread = self._counts.get(self._selected_feed_id, 0)
+        else:
+            self._view_title = "Todas as notícias"
+            self._view_unread = self._total_unread
         self._render()
 
     def _selected_article(self) -> Article | None:
@@ -170,99 +204,344 @@ class RssApp:
 
     # ---------------------------------------------------------------- desenho
 
-    def _render(self) -> None:
+    def _apply_palette(self) -> None:
+        palette = self._palette
         server = self._mode == "server"
         self._mode_badge_text.value = SERVER_MODE_LABEL if server else LOCAL_MODE_LABEL
-        self._mode_badge.bgcolor = (
-            ft.Colors.PRIMARY_CONTAINER if server else ft.Colors.SECONDARY_CONTAINER
+        self._mode_badge_text.color = palette.accent if server else palette.muted
+        self._mode_badge.bgcolor = palette.accent_soft if server else palette.card
+        self._mode_badge.border = ft.Border.all(
+            1, palette.accent if server else palette.border
         )
+        self._status_icon.color = palette.muted
+        self._status_text.color = palette.muted
         self._status_text.value = self._status
-        self._update_feeds_list()
+        self._search_field.bgcolor = palette.input_bg
+        self._search_field.color = palette.text
+        self._search_field.border_color = palette.border
+        self._search_field.focused_border_color = palette.accent
+        self._search_field.hint_style = ft.TextStyle(color=palette.muted, size=13)
+        self._search_field.text_size = 13
+
+    def _render(self) -> None:
+        self._apply_palette()
         self._update_articles_list()
         self._update_detail()
         self._page.clean()
         self._page.add(self._build_root())
 
     def _build_root(self) -> ft.Control:
-        header = ft.Column(
-            [
-                ft.Row(
-                    [
-                        ft.Row(
-                            [
-                                ft.Icon(ft.Icons.RSS_FEED, color=ft.Colors.PRIMARY),
-                                ft.Text(TITLE, size=22, weight=ft.FontWeight.BOLD),
-                            ],
-                            spacing=8,
-                        ),
-                        self._mode_badge,
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    wrap=True,
-                ),
-                ft.Row(
-                    [
-                        self._refresh_button,
-                        self._mark_all_button,
-                        self._server_button,
-                        self._theme_button,
-                    ],
-                    spacing=8,
-                    wrap=True,
-                ),
-            ],
-            spacing=8,
-        )
-        status = ft.Container(
-            content=self._status_text,
-            padding=10,
-            border_radius=8,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+        palette = self._palette
+        status_bar = ft.Container(
+            content=ft.Row(
+                [self._status_icon, self._status_text, self._mode_badge],
+                spacing=6,
+                tight=True,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            padding=ft.Padding.symmetric(horizontal=16, vertical=5),
+            bgcolor=palette.background,
         )
         if self._compact:
             content: ft.Control = self._build_compact_view()
         else:
             content = ft.Row(
                 [
-                    self._build_feeds_panel(300),
+                    self._build_sidebar(SIDEBAR_WIDTH),
                     self._build_articles_panel(),
-                    self._build_detail_panel(),
+                    self._build_reader_panel(),
                 ],
-                spacing=12,
+                spacing=0,
+                tight=True,
+                vertical_alignment=ft.CrossAxisAlignment.STRETCH,
                 expand=True,
             )
         return ft.Container(
-            content=ft.Column([header, status, content], spacing=10, expand=True),
-            padding=16,
+            width=self._logical_width(),
+            content=ft.Column(
+                [self._build_topbar(), status_bar, content],
+                spacing=0,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                expand=True,
+            ),
+            bgcolor=palette.background,
             expand=True,
+        )
+
+    def _build_topbar(self) -> ft.Control:
+        palette = self._palette
+        brand = ft.Row(
+            [
+                ft.Container(
+                    content=ft.Icon(ft.Icons.RSS_FEED, size=18, color="#0B1016"),
+                    bgcolor=palette.orange,
+                    border_radius=8,
+                    padding=5,
+                ),
+                ft.Text(TITLE, size=18, weight=ft.FontWeight.BOLD, color=palette.text),
+            ],
+            spacing=8,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+        label_style = ft.ButtonStyle(
+            color=palette.text,
+            icon_color=palette.text,
+            padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+        )
+        actions = ft.Row(
+            [
+                ft.TextButton(
+                    content="Atualizar",
+                    icon=ft.Icons.REFRESH,
+                    on_click=self._on_refresh,
+                    style=label_style,
+                ),
+                ft.TextButton(
+                    content="Configurações",
+                    icon=ft.Icons.SETTINGS,
+                    on_click=self._on_open_settings_dialog,
+                    style=label_style,
+                ),
+            ],
+            spacing=2,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+        compact_actions = ft.Row(
+            [
+                ft.IconButton(
+                    icon=ft.Icons.REFRESH,
+                    tooltip="Atualizar",
+                    icon_color=palette.muted,
+                    icon_size=20,
+                    on_click=self._on_refresh,
+                ),
+                ft.IconButton(
+                    icon=ft.Icons.SETTINGS,
+                    tooltip="Configurações",
+                    icon_color=palette.muted,
+                    icon_size=20,
+                    on_click=self._on_open_settings_dialog,
+                ),
+            ],
+            spacing=2,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+        if self._compact:
+            content: ft.Control = ft.Column(
+                [
+                    ft.Row(
+                        [brand, compact_actions],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        tight=True,
+                    ),
+                    self._search_field,
+                ],
+                spacing=8,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            )
+        else:
+            content = ft.Row(
+                [brand, self._search_field, actions],
+                spacing=14,
+                tight=True,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            )
+        return ft.Container(
+            content=content,
+            padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+            bgcolor=palette.panel,
+            border=ft.Border.only(bottom=ft.BorderSide(1, palette.border)),
         )
 
     def _build_compact_view(self) -> ft.Control:
         if self._compact_view == "articles":
             return self._build_articles_panel()
         if self._compact_view == "detail":
-            return self._build_detail_panel()
-        return self._build_feeds_panel(None)
+            return self._build_reader_panel()
+        return self._build_sidebar(None)
 
-    def _build_feeds_panel(self, width: int | None) -> ft.Control:
+    def _nav_row(
+        self,
+        data: str,
+        icon: str,
+        label: str,
+        count_key: str,
+        count: int,
+        selected: bool,
+        handler: Callable[[], None],
+    ) -> ft.Container:
+        palette = self._palette
+        return ft.Container(
+            data=data,
+            on_click=lambda event=None: handler(),
+            bgcolor=palette.accent_soft if selected else None,
+            border_radius=8,
+            padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            content=ft.Row(
+                [
+                    ft.Icon(icon, size=18, color=palette.accent if selected else palette.muted),
+                    ft.Text(
+                        label,
+                        size=13,
+                        color=palette.text if selected else palette.muted,
+                        weight=ft.FontWeight.W_600 if selected else ft.FontWeight.NORMAL,
+                        expand=True,
+                    ),
+                    ft.Text(
+                        str(count),
+                        data=f"count:{count_key}",
+                        size=12,
+                        color=palette.accent if selected or count > 0 else palette.muted,
+                        weight=ft.FontWeight.W_600,
+                    ),
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+        )
+
+    def _build_sidebar(self, width: int | None) -> ft.Control:
+        palette = self._palette
+        nav_rows = [
+            self._nav_row(
+                "nav:all",
+                ft.Icons.ARTICLE_OUTLINED,
+                "Todas as notícias",
+                "all",
+                self._all_count,
+                self._nav == NAV_ALL,
+                lambda: self._on_select_nav(NAV_ALL),
+            ),
+            self._nav_row(
+                "nav:unread",
+                ft.Icons.MARK_EMAIL_UNREAD,
+                "Não lidos",
+                "unread",
+                self._total_unread,
+                self._nav == NAV_UNREAD,
+                lambda: self._on_select_nav(NAV_UNREAD),
+            ),
+            self._nav_row(
+                "nav:starred",
+                ft.Icons.STAR_OUTLINE,
+                "Favoritos",
+                "starred",
+                self._starred_count,
+                self._nav == NAV_STARRED,
+                lambda: self._on_select_nav(NAV_STARRED),
+            ),
+        ]
+        feed_controls: list[ft.Control] = []
+        for feed in self._feeds:
+            selected = self._nav == NAV_FEED and feed.id == self._selected_feed_id
+            count = self._counts.get(feed.id, 0)
+            feed_controls.append(
+                ft.Container(
+                    bgcolor=palette.accent_soft if selected else None,
+                    border_radius=8,
+                    padding=ft.Padding.only(left=0, right=2, top=2, bottom=2),
+                    content=ft.Row(
+                        [
+                            ft.Container(
+                                data=f"nav:feed:{feed.id}",
+                                on_click=lambda event=None, fid=feed.id: self._select_feed(fid),
+                                bgcolor=palette.accent_soft if selected else None,
+                                border_radius=8,
+                                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                                expand=True,
+                                content=ft.Row(
+                                    [
+                                        ft.Icon(
+                                            ft.Icons.RSS_FEED,
+                                            size=16,
+                                            color=palette.accent if selected else palette.muted,
+                                        ),
+                                        ft.Text(
+                                            feed.title,
+                                            size=12,
+                                            color=palette.text if selected else palette.muted,
+                                            max_lines=1,
+                                            overflow=ft.TextOverflow.ELLIPSIS,
+                                            expand=True,
+                                        ),
+                                        ft.Text(
+                                            str(count),
+                                            data=f"count:feed:{feed.id}",
+                                            size=11,
+                                            color=palette.accent if selected or count > 0 else palette.muted,
+                                            weight=ft.FontWeight.W_600,
+                                        ),
+                                    ],
+                                    spacing=6,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                ),
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.DELETE_OUTLINE,
+                                tooltip=f"Remover {feed.title}",
+                                icon_size=14,
+                                icon_color=palette.muted,
+                                on_click=lambda event=None, fid=feed.id: self._on_remove_feed(fid),
+                            ),
+                        ],
+                        spacing=0,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                )
+            )
+        if not self._feeds:
+            feed_controls.append(
+                ft.Container(
+                    content=ft.Text(
+                        "Nenhuma fonte cadastrada. Adicione um feed.",
+                        size=11,
+                        color=palette.muted,
+                    ),
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                )
+            )
+        add_button = ft.FilledButton(
+            content="Adicionar fonte",
+            icon=ft.Icons.ADD,
+            on_click=self._on_open_add_feed_dialog,
+            style=ft.ButtonStyle(
+                bgcolor=palette.button,
+                color=palette.text,
+                icon_color=palette.text,
+                padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                shape=ft.RoundedRectangleBorder(radius=10),
+            ),
+        )
         return ft.Container(
             content=ft.Column(
                 [
-                    ft.Text("Fontes", size=16, weight=ft.FontWeight.BOLD),
-                    ft.Row([self._add_feed_field, self._add_feed_button], spacing=8),
-                    self._feeds_list,
+                    add_button,
+                    ft.Column(nav_rows, spacing=2),
+                    ft.Text(
+                        "FONTES",
+                        size=11,
+                        weight=ft.FontWeight.W_700,
+                        color=palette.muted,
+                    ),
+                    ft.Column(feed_controls, spacing=2, scroll=ft.ScrollMode.AUTO, expand=True),
                 ],
-                spacing=8,
+                spacing=10,
                 expand=True,
             ),
             width=width,
             expand=width is None,
-            padding=12,
-            border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            padding=ft.Padding.all(12),
+            bgcolor=palette.sidebar,
+            border=ft.Border.only(right=ft.BorderSide(1, palette.border)),
         )
 
+    def _subtitle(self) -> str:
+        plural = "s" if self._view_unread != 1 else ""
+        return f"{self._view_unread} não lido{plural} · Mais recentes"
+
     def _build_articles_panel(self) -> ft.Control:
+        palette = self._palette
         children: list[ft.Control] = []
         if self._compact:
             children.append(
@@ -272,209 +551,377 @@ class RssApp:
                     on_click=self._on_back_to_feeds,
                 )
             )
-        children.extend(
-            [
-                ft.Text("Artigos", size=16, weight=ft.FontWeight.BOLD),
-                self._search_field,
-                self._unread_checkbox,
-                self._starred_checkbox,
-                self._articles_list,
-            ]
-        )
-        return ft.Container(
-            content=ft.Column(children, spacing=8, expand=True),
-            expand=True,
-            padding=12,
-            border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-        )
-
-    def _build_detail_panel(self) -> ft.Control:
-        children: list[ft.Control] = []
-        if self._compact:
-            children.append(
-                ft.TextButton(
-                    content="Voltar aos artigos",
-                    icon=ft.Icons.ARROW_BACK,
-                    on_click=self._on_back_to_articles,
-                )
-            )
-        children.extend(
-            [
-                ft.Text("Leitura", size=16, weight=ft.FontWeight.BOLD),
-                self._detail_box,
-            ]
-        )
-        return ft.Container(
-            content=ft.Column(children, spacing=8, expand=True),
-            expand=True,
-            padding=12,
-            border_radius=10,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-        )
-
-    def _update_feeds_list(self) -> None:
-        total_unread = sum(self._counts.values())
-        tiles: list[ft.Control] = [
-            ft.ListTile(
-                leading=ft.Icon(ft.Icons.FOLDER_OPEN),
-                title=ft.Text("Todas as fontes"),
-                subtitle=ft.Text(f"Não lidos: {total_unread}"),
-                selected=self._selected_feed_id is None,
-                on_click=lambda e=None: self._select_feed(None),
-            )
-        ]
-        for feed in self._feeds:
-            count = self._counts.get(feed.id, 0)
-            tiles.append(
-                ft.ListTile(
-                    leading=ft.Icon(ft.Icons.RSS_FEED, size=18),
-                    title=ft.Text(feed.title),
-                    subtitle=ft.Text(f"Não lidos: {count}"),
-                    selected=feed.id == self._selected_feed_id,
-                    on_click=lambda e=None, fid=feed.id: self._select_feed(fid),
-                    trailing=ft.IconButton(
-                        icon=ft.Icons.DELETE_OUTLINE,
-                        tooltip=f"Remover {feed.title}",
-                        on_click=lambda e=None, fid=feed.id: self._on_remove_feed(fid),
+        children.append(
+            ft.Row(
+                [
+                    ft.Column(
+                        [
+                            ft.Text(
+                                self._view_title,
+                                size=20,
+                                weight=ft.FontWeight.BOLD,
+                                color=palette.text,
+                                max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                            ),
+                            ft.Text(self._subtitle(), size=11, color=palette.muted),
+                        ],
+                        spacing=2,
+                        expand=True,
                     ),
-                )
+                    ft.IconButton(
+                        icon=ft.Icons.DONE_ALL,
+                        tooltip="Marcar tudo como lido",
+                        icon_color=palette.muted,
+                        icon_size=20,
+                        on_click=self._on_mark_all_read,
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
             )
-        if not self._feeds:
-            tiles.append(
-                ft.Text(
-                    "Nenhuma fonte cadastrada. Adicione um feed acima.",
-                    size=12,
-                    color=ft.Colors.ON_SURFACE_VARIANT,
-                )
+        )
+        if self._nav in (NAV_STARRED, NAV_FEED):
+            self._unread_filter.value = self._unread_only
+            children.append(self._unread_filter)
+        children.append(self._articles_list)
+        return ft.Container(
+            content=ft.Column(children, spacing=8, expand=True),
+            width=None if self._compact else ARTICLE_LIST_WIDTH,
+            expand=self._compact,
+            padding=ft.Padding.all(12),
+            bgcolor=palette.panel,
+            border=ft.Border.only(right=ft.BorderSide(1, palette.border)),
+        )
+
+    def _build_reader_panel(self) -> ft.Control:
+        palette = self._palette
+        if self._compact:
+            return ft.Container(
+                content=ft.Column(
+                    [
+                        ft.TextButton(
+                            content="Voltar aos artigos",
+                            icon=ft.Icons.ARROW_BACK,
+                            on_click=self._on_back_to_articles,
+                        ),
+                        self._detail_box,
+                    ],
+                    spacing=8,
+                    expand=True,
+                ),
+                padding=ft.Padding.all(12),
+                bgcolor=palette.background,
+                expand=True,
             )
-        self._feeds_list.controls = tiles
+        reader_column = ft.Container(
+            data="reader-content",
+            content=self._detail_box,
+            width=self._reader_width(),
+        )
+        return ft.Container(
+            content=ft.Row(
+                [reader_column],
+                alignment=ft.MainAxisAlignment.CENTER,
+                vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+                tight=True,
+                expand=True,
+            ),
+            padding=ft.Padding.symmetric(horizontal=24, vertical=16),
+            bgcolor=palette.background,
+            expand=True,
+        )
 
     def _update_articles_list(self) -> None:
+        palette = self._palette
         if not self._articles:
             self._articles_list.controls = [
-                ft.Text(
-                    "Nenhum artigo encontrado.",
-                    size=13,
-                    color=ft.Colors.ON_SURFACE_VARIANT,
+                ft.Container(
+                    alignment=ft.Alignment.CENTER,
+                    padding=ft.Padding.symmetric(vertical=28),
+                    content=ft.Column(
+                        [
+                            ft.Icon(ft.Icons.ARTICLE_OUTLINED, size=30, color=palette.muted),
+                            ft.Text(
+                                "Nenhum artigo encontrado.",
+                                size=12,
+                                color=palette.muted,
+                                text_align=ft.TextAlign.CENTER,
+                            ),
+                        ],
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=6,
+                    ),
                 )
             ]
             return
-        tiles: list[ft.Control] = []
-        for article in self._articles:
-            tiles.append(
-                ft.ListTile(
-                    leading=ft.Icon(
-                        ft.Icons.CHECK_CIRCLE_OUTLINE if article.read else ft.Icons.CIRCLE,
-                        size=16,
-                        color=ft.Colors.ON_SURFACE_VARIANT if article.read else ft.Colors.PRIMARY,
+        self._articles_list.controls = [
+            self._build_article_card(article) for article in self._articles
+        ]
+
+    def _build_article_card(self, article: Article) -> ft.Container:
+        palette = self._palette
+        selected = article.id == self._selected_article_id
+        row_children: list[ft.Control] = [
+            ft.Container(
+                width=8,
+                height=8,
+                border_radius=4,
+                bgcolor=palette.border if article.read else palette.accent,
+            ),
+            ft.Column(
+                [
+                    ft.Text(
+                        article.feed_title,
+                        size=10,
+                        weight=ft.FontWeight.W_700,
+                        color=palette.accent,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
                     ),
-                    title=ft.Text(
+                    ft.Text(
                         article.title,
-                        weight=ft.FontWeight.NORMAL if article.read else ft.FontWeight.BOLD,
-                    ),
-                    subtitle=ft.Text(
-                        f"{article.feed_title} • {format_date(article.published_at)} • "
-                        f"{'Lido' if article.read else 'Não lido'}"
-                    ),
-                    selected=article.id == self._selected_article_id,
-                    on_click=lambda e=None, aid=article.id: self._select_article(aid),
-                    trailing=ft.IconButton(
-                        icon=(
-                            ft.Icons.STAR if article.starred else ft.Icons.STAR_BORDER
+                        size=13,
+                        weight=(
+                            ft.FontWeight.NORMAL if article.read else ft.FontWeight.W_600
                         ),
-                        tooltip=(
-                            "Remover dos favoritos"
-                            if article.starred
-                            else "Adicionar aos favoritos"
-                        ),
-                        on_click=lambda e=None, aid=article.id: self._on_toggle_starred(aid),
+                        color=palette.muted if article.read else palette.text,
+                        max_lines=2,
+                        overflow=ft.TextOverflow.ELLIPSIS,
                     ),
-                )
+                    ft.Text(
+                        article.summary or "Sem resumo.",
+                        size=11,
+                        color=palette.muted,
+                        max_lines=2,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    ),
+                    ft.Text(
+                        f"{format_date(article.published_at)} · "
+                        f"{'Lido' if article.read else 'Não lido'}",
+                        size=10,
+                        color=palette.muted,
+                    ),
+                ],
+                spacing=3,
+                expand=True,
+            ),
+        ]
+        if article.image_url:
+            row_children.insert(
+                1,
+                ft.Image(
+                    src=article.image_url,
+                    width=56,
+                    height=56,
+                    fit=ft.BoxFit.COVER,
+                    border_radius=8,
+                ),
             )
-        self._articles_list.controls = tiles
+        row_children.append(
+            ft.IconButton(
+                icon=ft.Icons.STAR if article.starred else ft.Icons.STAR_BORDER,
+                tooltip=(
+                    "Remover dos favoritos" if article.starred else "Adicionar aos favoritos"
+                ),
+                icon_size=17,
+                icon_color=palette.orange if article.starred else palette.muted,
+                data=f"star:{article.id}",
+                on_click=lambda event=None, aid=article.id: self._on_toggle_starred(aid),
+            )
+        )
+        return ft.Container(
+            data=f"article:{article.id}",
+            on_click=lambda event=None, aid=article.id: self._select_article(aid),
+            bgcolor=palette.card_selected if selected else palette.card,
+            border=ft.Border.all(1, palette.accent if selected else palette.border),
+            border_radius=10,
+            padding=ft.Padding.symmetric(horizontal=10, vertical=10),
+            content=ft.Row(
+                row_children,
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+        )
 
     def _update_detail(self) -> None:
+        palette = self._palette
         article = self._selected_article()
         if article is None:
             self._detail_box.controls = [
-                ft.Text("Selecione um artigo para ler.", color=ft.Colors.ON_SURFACE_VARIANT)
+                ft.Container(
+                    alignment=ft.Alignment.CENTER,
+                    padding=ft.Padding.symmetric(vertical=60),
+                    content=ft.Column(
+                        [
+                            ft.Icon(ft.Icons.MENU_BOOK_OUTLINED, size=38, color=palette.muted),
+                            ft.Text(
+                                "Selecione um artigo para ler.",
+                                size=13,
+                                color=palette.muted,
+                                text_align=ft.TextAlign.CENTER,
+                            ),
+                        ],
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=8,
+                    ),
+                )
             ]
             return
-        controls: list[ft.Control] = [
-            ft.Text(article.title, size=20, weight=ft.FontWeight.BOLD),
-            ft.Text(
-                f"{article.feed_title} • {format_date(article.published_at)}",
-                size=12,
-                color=ft.Colors.ON_SURFACE_VARIANT,
-            ),
-            ft.Text(
-                "Lido" if article.read else "Não lido",
-                size=12,
-                weight=ft.FontWeight.W_600,
-            ),
-        ]
-        if article.starred:
-            controls.append(
-                ft.Text("Favorito", size=12, weight=ft.FontWeight.W_600)
-            )
-        controls.append(
-            ft.Text(
-                f"Temas: {', '.join(article.categories)}" if article.categories else "Sem temas",
-                size=12,
-            )
+        kicker = (
+            " • ".join(article.categories).upper()
+            if article.categories
+            else article.feed_title.upper()
         )
-        if article.image_url:
-            controls.append(
-                ft.Image(
-                    src=article.image_url,
-                    height=180,
-                    border_radius=8,
-                    fit=ft.BoxFit.COVER,
-                )
-            )
-        controls.append(ft.Text(article.summary or "Sem resumo.", selectable=True))
         actions: list[ft.Control] = [
-            ft.FilledButton(
-                content="Marcar como não lido" if article.read else "Marcar como lido",
-                on_click=lambda e=None, aid=article.id: self._on_toggle_read(aid),
-            ),
-            ft.OutlinedButton(
-                content=(
-                    "Remover dos favoritos"
-                    if article.starred
-                    else "Adicionar aos favoritos"
-                ),
+            ft.IconButton(
                 icon=ft.Icons.STAR if article.starred else ft.Icons.STAR_BORDER,
-                on_click=lambda e=None, aid=article.id: self._on_toggle_starred(aid),
+                tooltip=(
+                    "Remover dos favoritos" if article.starred else "Adicionar aos favoritos"
+                ),
+                data="detail-star",
+                icon_size=19,
+                icon_color=palette.orange if article.starred else palette.muted,
+                on_click=lambda event=None, aid=article.id: self._on_toggle_starred(aid),
+            ),
+            ft.IconButton(
+                icon=(
+                    ft.Icons.CHECK_CIRCLE if article.read else ft.Icons.CHECK_CIRCLE_OUTLINE
+                ),
+                tooltip="Marcar como não lido" if article.read else "Marcar como lido",
+                data="detail-read",
+                icon_size=19,
+                icon_color=palette.accent if article.read else palette.muted,
+                on_click=lambda event=None, aid=article.id: self._on_toggle_read(aid),
             ),
         ]
         if article.link:
             actions.append(
-                ft.OutlinedButton(
-                    content="Abrir link",
+                ft.IconButton(
                     icon=ft.Icons.OPEN_IN_NEW,
-                    on_click=lambda e=None, url=article.link: self._open_link(url),
+                    tooltip="Abrir link",
+                    data="detail-open",
+                    icon_size=19,
+                    icon_color=palette.muted,
+                    on_click=lambda event=None, url=article.link: self._open_link(url),
                 )
             )
-        controls.append(ft.Row(actions, spacing=8, wrap=True))
+        status_controls: list[ft.Control] = [
+            ft.Text(
+                "Lido" if article.read else "Não lido",
+                size=11,
+                weight=ft.FontWeight.W_600,
+                color=palette.muted if article.read else palette.accent,
+            )
+        ]
+        if article.starred:
+            status_controls.append(
+                ft.Text(
+                    "Favorito",
+                    size=11,
+                    weight=ft.FontWeight.W_600,
+                    color=palette.orange,
+                )
+            )
+        controls: list[ft.Control] = [
+            ft.Row(actions, spacing=2),
+            ft.Text(
+                kicker,
+                size=10,
+                weight=ft.FontWeight.W_700,
+                color=palette.accent,
+                max_lines=2,
+                overflow=ft.TextOverflow.ELLIPSIS,
+            ),
+            ft.Text(
+                article.title,
+                size=26,
+                weight=ft.FontWeight.BOLD,
+                color=palette.text,
+                selectable=True,
+            ),
+            ft.Text(
+                f"{article.feed_title} • {format_date(article.published_at)} • "
+                f"{estimate_reading_minutes(article.summary)} min de leitura",
+                size=11,
+                color=palette.muted,
+            ),
+            ft.Row(status_controls, spacing=10),
+            ft.Text(
+                f"Temas: {', '.join(article.categories)}" if article.categories else "Sem temas",
+                size=11,
+                color=palette.muted,
+            ),
+        ]
+        if article.image_url:
+            controls.append(
+                ft.Image(
+                    src=article.image_url,
+                    data="detail-image",
+                    height=260,
+                    fit=ft.BoxFit.COVER,
+                    border_radius=12,
+                )
+            )
+        controls.append(
+            ft.Text(
+                article.summary or "Sem resumo.",
+                size=14,
+                color=palette.text,
+                selectable=True,
+            )
+        )
         self._detail_box.controls = controls
 
     # ----------------------------------------------------------------- ações
 
-    def _on_add_feed(self, event: object = None) -> None:
-        raw_url = self._add_feed_field.value or ""
-        try:
-            feed = self._backend.add_feed(raw_url)
-        except RssError as exc:
-            self._status = str(exc)
-            self._render()
-            return
-        self._add_feed_field.value = ""
-        self._selected_feed_id = feed.id
-        self._selected_article_id = None
-        self._status = f"Fonte adicionada: {feed.title}"
-        self._reload()
+    def _on_open_add_feed_dialog(self, event: object = None) -> None:
+        palette = self._palette
+        field = ft.TextField(
+            label="URL do feed",
+            hint_text="https://exemplo.com/rss",
+            expand=True,
+            autofocus=True,
+        )
+        error = ft.Text("", size=12, color=palette.danger)
+
+        def submit(event: object = None) -> None:
+            try:
+                feed = self._backend.add_feed(field.value or "")
+            except RssError as exc:
+                error.value = str(exc)
+                self._page.update()
+                return
+            self._nav = NAV_FEED
+            self._selected_feed_id = feed.id
+            self._selected_article_id = None
+            self._unread_only = False
+            self._status = f"Fonte adicionada: {feed.title}"
+            self._close_dialog()
+            self._reload()
+
+        field.on_submit = submit
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Adicionar fonte"),
+            content=ft.Column(
+                [
+                    ft.Text("Informe a URL de um feed RSS ou Atom."),
+                    field,
+                    error,
+                ],
+                tight=True,
+                width=440,
+            ),
+            actions=[
+                ft.TextButton(
+                    content="Cancelar",
+                    on_click=lambda event=None: self._close_dialog(),
+                ),
+                ft.FilledButton(content="Adicionar", on_click=submit),
+            ],
+        )
+        self._page.show_dialog(dialog)
 
     def _on_refresh(self, event: object = None) -> None:
         report = self._backend.refresh()
@@ -534,9 +981,20 @@ class RssApp:
         )
         self._reload()
 
-    def _select_feed(self, feed_id: str | None) -> None:
+    def _select_feed(self, feed_id: str) -> None:
+        self._nav = NAV_FEED
         self._selected_feed_id = feed_id
         self._selected_article_id = None
+        self._unread_only = False
+        if self._compact:
+            self._compact_view = "articles"
+        self._reload()
+
+    def _on_select_nav(self, mode: str) -> None:
+        self._nav = mode
+        self._selected_feed_id = None
+        self._selected_article_id = None
+        self._unread_only = False
         if self._compact:
             self._compact_view = "articles"
         self._reload()
@@ -552,11 +1010,7 @@ class RssApp:
         self._reload()
 
     def _on_unread_change(self, event: object = None) -> None:
-        self._unread_only = bool(self._unread_checkbox.value)
-        self._reload()
-
-    def _on_starred_change(self, event: object = None) -> None:
-        self._starred_only = bool(self._starred_checkbox.value)
+        self._unread_only = bool(self._unread_filter.value)
         self._reload()
 
     def _on_back_to_feeds(self, event: object = None) -> None:
@@ -576,31 +1030,60 @@ class RssApp:
     def _on_toggle_theme(self, event: object = None) -> None:
         if self._page.theme_mode == ft.ThemeMode.DARK:
             self._page.theme_mode = ft.ThemeMode.LIGHT
-            self._theme_button.icon = ft.Icons.DARK_MODE
             self._storage.set_setting("theme_mode", "light")
         else:
             self._page.theme_mode = ft.ThemeMode.DARK
-            self._theme_button.icon = ft.Icons.LIGHT_MODE
             self._storage.set_setting("theme_mode", "dark")
+        self._palette = palette_for(self._page.theme_mode)
+        self._render()
         self._page.update()
 
     def _on_resize(self, event: object = None) -> None:
-        event_width = getattr(event, "width", None)
-        width = event_width if event_width is not None else self._page.width
-        compact = width is not None and width < COMPACT_BREAKPOINT
-        if compact == self._compact:
-            return
-        self._compact = compact
-        if compact:
-            self._compact_view = "feeds"
+        compact = self._is_compact()
+        if compact != self._compact:
+            self._compact = compact
+            if compact:
+                self._compact_view = "feeds"
         self._render()
 
     def _close_dialog(self) -> None:
         self._page.pop_dialog()
 
-    def _on_open_server_dialog(self, event: object = None) -> None:
+    def _on_open_settings_dialog(self, event: object = None) -> None:
+        palette = self._palette
         saved_url = self._storage.get_setting("server_url") or ""
         saved_username = self._storage.get_setting("server_username") or ""
+        is_dark = self._page.theme_mode == ft.ThemeMode.DARK
+        theme_label = ft.Text(
+            "Tema atual: escuro" if is_dark else "Tema atual: claro",
+            size=12,
+            color=palette.muted,
+        )
+        theme_button = ft.OutlinedButton(
+            content="Usar tema claro" if is_dark else "Usar tema escuro",
+            icon=ft.Icons.LIGHT_MODE if is_dark else ft.Icons.DARK_MODE,
+            style=ft.ButtonStyle(
+                color=palette.accent,
+                icon_color=palette.accent,
+                side=ft.BorderSide(1, palette.border),
+            ),
+        )
+
+        def toggle_theme(event: object = None) -> None:
+            self._on_toggle_theme()
+            dark_now = self._page.theme_mode == ft.ThemeMode.DARK
+            theme_label.value = (
+                "Tema atual: escuro" if dark_now else "Tema atual: claro"
+            )
+            theme_button.content = (
+                "Usar tema claro" if dark_now else "Usar tema escuro"
+            )
+            theme_button.icon = (
+                ft.Icons.LIGHT_MODE if dark_now else ft.Icons.DARK_MODE
+            )
+            self._page.update()
+
+        theme_button.on_click = toggle_theme
         url_field = ft.TextField(
             label="URL do servidor",
             hint_text="https://servidor.exemplo.com",
@@ -609,7 +1092,7 @@ class RssApp:
         )
         username_field = ft.TextField(label="Usuário", value=saved_username, expand=True)
         password_field = ft.TextField(label="Senha de API", password=True, expand=True)
-        error_text = ft.Text("", color=ft.Colors.ERROR)
+        error_text = ft.Text("", size=12, color=palette.danger)
 
         def connect(event: object = None) -> None:
             client: ServerClient | None = None
@@ -636,8 +1119,10 @@ class RssApp:
             self._storage.set_setting(
                 "server_username", (username_field.value or "").strip()
             )
+            self._nav = NAV_ALL
             self._selected_feed_id = None
             self._selected_article_id = None
+            self._unread_only = False
             self._compact_view = "feeds"
             self._close_dialog()
             report = backend.refresh()
@@ -650,8 +1135,10 @@ class RssApp:
             if self._server_client is not None:
                 self._server_client.close()
                 self._server_client = None
+            self._nav = NAV_ALL
             self._selected_feed_id = None
             self._selected_article_id = None
+            self._unread_only = False
             self._compact_view = "feeds"
             self._status = "Modo local ativado."
             self._close_dialog()
@@ -659,12 +1146,24 @@ class RssApp:
 
         dialog = ft.AlertDialog(
             modal=True,
-            title=ft.Text("Conectar ao servidor FreshRSS"),
+            title=ft.Text("Configurações"),
             content=ft.Column(
                 [
+                    ft.Text("Aparência", size=12, weight=ft.FontWeight.W_700, color=palette.muted),
+                    theme_label,
+                    theme_button,
+                    ft.Container(height=1, bgcolor=palette.border),
+                    ft.Text(
+                        "Servidor FreshRSS",
+                        size=13,
+                        weight=ft.FontWeight.W_700,
+                        color=palette.text,
+                    ),
                     ft.Text(
                         "Informe a URL do FreshRSS e a senha de API. "
-                        "A senha é usada só em memória e não é salva."
+                        "A senha é usada só em memória e não é salva.",
+                        size=12,
+                        color=palette.muted,
                     ),
                     url_field,
                     username_field,
@@ -672,11 +1171,11 @@ class RssApp:
                     error_text,
                 ],
                 tight=True,
-                width=420,
+                width=460,
             ),
             actions=[
                 ft.TextButton(content="Usar modo local", on_click=use_local),
-                ft.TextButton(content="Cancelar", on_click=lambda e=None: self._close_dialog()),
+                ft.TextButton(content="Cancelar", on_click=lambda event=None: self._close_dialog()),
                 ft.FilledButton(content="Conectar", on_click=connect),
             ],
         )
