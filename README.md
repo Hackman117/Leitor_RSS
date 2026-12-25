@@ -1,41 +1,257 @@
+<div align="center">
+
+<img src="docs/assets/captura-desktop-escuro.png" alt="Janela desktop do Leitor RSS em tema escuro" width="920" />
+
 # Leitor RSS
 
-Leitor RSS/Atom **local-first** em Python 3.13 com interface [Flet](https://flet.dev) (Material 3) para **desktop, mobile e web**. Funciona sem servidor, assinando feeds diretamente em SQLite local, e também pode conectar a uma instância **FreshRSS** existente pela API Google Reader compatível.
+**Leia seus feeds onde quiser. Os dados ficam com você.**
 
-## Funcionalidades
+Leitor RSS/Atom **local-first** para desktop e mobile, feito em Python 3.13 com interface [Flet](https://flet.dev) (Material Design 3). Funciona sem servidor, assinando feeds direto em SQLite, e também conecta a uma instância **FreshRSS** existente.
 
-- **Modo local (sem servidor):** cadastra feeds RSS 2.0/Atom por URL, baixa via HTTP, faz parsing com `feedparser` e guarda fontes, artigos, categorias, favoritos e estado de leitura em SQLite local.
-- **Modo servidor (FreshRSS):** conecta em uma instância FreshRSS, lista assinaturas e artigos do stream de leitura, assina/remove fontes, marca artigos como lidos/não lidos, adiciona/remove favoritos e marca tudo como lido — sempre por ação explícita do usuário.
-- **Interface responsiva:** em telas largas (≥ 760 px lógicos) mostra três painéis — *Fontes*, *Artigos* e *Leitura*. Em telas compactas (mobile) navega em fluxo: fontes → artigos → detalhe, com botões de voltar. Redimensionar a janela alterna os layouts.
-- **Leitura e favoritos:** busca sem distinção de acentos em título, resumo, fonte e temas; filtros "Somente não lidos" e "Somente favoritos" (combináveis); contadores de não lidos por fonte e total; estrela em cada artigo e no detalhe; marcar/desmarcar lido; marcar tudo como lido (total ou por fonte); remover fonte; abrir o link do artigo no navegador; imagem de capa (somente HTTPS); tema claro/escuro **persistido entre sessões**.
-- **Status legível:** mensagens em pt-BR para sucesso, atualização parcial (com erros por fonte) e falha, sempre sem expor detalhes internos ou segredos.
-- **Segurança:** bloqueia fontes em endereços privados/loopback/link-local/reservados/multicast; revalida cada salto de redirecionamento (máximo 3); aplica timeout de 10 s e limite de 4 MiB por resposta; recusa tipos de conteúdo binários; valida URLs de links e imagens; a senha de API do FreshRSS fica **somente em memória** e nunca é gravada em SQLite, logs ou documentação.
+[Visão geral](#-sobre) ·
+[Funcionalidades](#-funcionalidades) ·
+[Interface](#%EF%B8%8F-interface-do-aplicativo) ·
+[Fluxos](#-fluxos-sugeridos) ·
+[Como rodar](#-como-rodar) ·
+[Como funciona](#-como-funciona) ·
+[Testes](#-testes-e-qualidade) ·
+[Stack](#-stack) ·
+[FAQ](#-faq) ·
+[Roadmap](#-roadmap)
 
-## Interface
+![versão](https://img.shields.io/badge/vers%C3%A3o-0.1.0-8b5cf6?style=flat-square)
+![Python](https://img.shields.io/badge/Python-3.13-3776ab?style=flat-square)
+![Flet](https://img.shields.io/badge/Flet-1.1.5-02569b?style=flat-square)
+![SQLite](https://img.shields.io/badge/SQLite-local-003b57?style=flat-square)
+![FreshRSS](https://img.shields.io/badge/FreshRSS-API%20Google%20Reader-f97316?style=flat-square)
+![testes](https://img.shields.io/badge/testes-191%20passando-34d399?style=flat-square)
+![cobertura](https://img.shields.io/badge/cobertura-100%25-22d3ee?style=flat-square)
 
-As imagens abaixo são **ilustrações SVG com dados fictícios**, fiéis ao layout e aos textos produzidos pelo app — **não são capturas de tela reais** (a UI não foi aberta em janela Flutter neste ambiente).
+</div>
 
-**Desktop (tema claro):** três painéis (*Fontes*, *Artigos* e *Leitura*), filtros de não lidos/favoritos, estrela nos artigos e ações de leitura.
+---
 
-![Interface desktop do Leitor RSS](docs/assets/ui-desktop.svg)
+## 📚 O que você vai encontrar
 
-**Mobile (layout compacto):** fluxo *Fontes* → *Artigos*, com o botão "Voltar às fontes" e os mesmos filtros e favoritos.
+| Área | Entrega |
+|---|---|
+| **Leitura local** | Feeds RSS 2.0/Atom assinados por URL, baixados via HTTP e guardados em SQLite no seu disco |
+| **Servidor opcional** | Integração com FreshRSS pela API Google Reader compatível; a senha de API fica só em memória |
+| **Organização** | Fontes com contador de não lidos, visões *Todas as notícias*, *Não lidos* e *Favoritos*, busca e filtros |
+| **Leitura** | Lista central de cartões + painel de leitura com favorito, lido/não lido, abrir link, temas, imagem e resumo |
+| **Interface** | Shell escuro por padrão, tema claro opcional persistido, três painéis no desktop e fluxo empilhado no compacto |
+| **Qualidade** | 191 testes, gate de cobertura de 100% em statements, branches, functions e lines |
+
+---
+
+## Tabela de conteúdos
+
+- [Sobre](#-sobre)
+- [Funcionalidades](#-funcionalidades)
+- [Interface do aplicativo](#%EF%B8%8F-interface-do-aplicativo)
+  - [Barra superior](#barra-superior)
+  - [Barra de status](#barra-de-status)
+  - [Barra lateral de fontes](#barra-lateral-de-fontes)
+  - [Lista de artigos](#lista-de-artigos)
+  - [Painel de leitura](#painel-de-leitura)
+  - [Layout compacto](#layout-compacto)
+  - [Diálogos](#di%C3%A1logos)
+- [Fluxos sugeridos](#-fluxos-sugeridos)
+- [Como rodar](#-como-rodar)
+  - [Modo local](#modo-local-padr%C3%A3o)
+  - [Modo servidor FreshRSS](#modo-servidor-freshrss)
+- [Como funciona](#-como-funciona)
+  - [Modo local](#-modo-local)
+  - [Modo servidor](#-modo-servidor)
+  - [Persistência e migrações](#-persist%C3%AAncia-e-migra%C3%A7%C3%B5es)
+  - [Segurança e limites](#-seguran%C3%A7a-e-limites)
+- [Testes e qualidade](#-testes-e-qualidade)
+- [Stack](#-stack)
+- [Estrutura de pastas](#-estrutura-de-pastas)
+- [FAQ](#-faq)
+- [Privacidade](#-privacidade)
+- [Roadmap](#-roadmap)
+- [Contribuindo](#-contribuindo)
+- [Referências](#-refer%C3%AAncias)
+- [Licença](#-licença)
+
+---
+
+## 🌱 Sobre
+
+O **Leitor RSS** é um aplicativo pessoal para acompanhar feeds RSS e Atom sem depender de um serviço de terceiros. No modo local, ele baixa os feeds diretamente pela rede, valida o conteúdo e persiste fontes, artigos, temas, imagens de capa, estado de leitura e favoritos em um banco SQLite no próprio computador. Se você já tem um **FreshRSS**, pode conectá-lo pela API Google Reader compatível e usar o app como interface de leitura, assinatura e marcação.
+
+> **Para quem:** pessoas que querem um leitor próprio, offline-first, para acompanhar notícias, blogs, revistas e fontes técnicas — sem perder o controle dos dados nem das assinaturas.
+
+> 💡 **Visão de produto:** a leitura é sempre explícita. O app não marca artigo como lido ao abrir, não assina fonte sem confirmação e não inventa recursos como tradução, pastas inteligentes ou recomendações que ainda não existem.
+
+O que o app **é hoje**, com limites reais:
+
+- Modo local completo: adicionar/remover fontes, atualizar, buscar, filtrar, ler, favoritar, marcar lido/não lido e marcar tudo como lido.
+- Modo servidor FreshRSS: conexão, leitura de assinaturas/artigos, assinatura/remoção, leitura e favoritos, com a senha mantida apenas em memória.
+- Interface desktop testada em janela real Flet 1.1.5 no Windows (1280×720) e layout compacto testado por interações automatizadas.
+- Builds para web e mobile ainda **não gerados nem validados** neste ambiente.
+
+---
+
+## ⚡ Funcionalidades
+
+| Módulo | O que faz |
+|---|---|
+| **Adicionar fonte** | Valida a URL, baixa o feed, faz parsing com `feedparser`, cria a fonte e importa os artigos; erros aparecem em pt-BR no próprio diálogo |
+| **Todas as notícias** | Mostra todos os artigos carregados, com contador total de não lidos |
+| **Não lidos** | Filtra apenas artigos não lidos e mostra o total de não lidos |
+| **Favoritos** | Mostra artigos marcados com estrela; funciona como filtro exclusivo, com checkbox opcional *Somente não lidos* |
+| **Fontes** | Lista as fontes cadastradas com contador de não lidos por fonte e botão de remover; clicar em uma fonte abre os artigos dela |
+| **Busca** | Busca sem distinção de acentos em título, resumo, fonte e temas; combina com as visões e filtros |
+| **Filtro de não lidos** | Checkbox contextual *Somente não lidos* aparece nas visões Favoritos e fonte |
+| **Cartões** | Ponto indicador de não lido, nome da fonte, título, resumo, data, estado de leitura, imagem HTTPS opcional e estrela de favorito |
+| **Painel de leitura** | Ações de favorito, lido/não lido e abrir link; kicker de temas/fonte, título, metadados, estado, temas, imagem opcional e resumo |
+| **Atualizar** | Busca novamente todas as fontes; erros parciais não interrompem as demais e geram mensagem legível |
+| **Marcar tudo como lido** | Marca todos os artigos da visão atual ou de uma fonte como lidos |
+| **Abrir link** | Abre o link do artigo no navegador padrão via `UrlLauncher`; sem link válido, a ação não é exibida |
+| **Tema** | Escuro por padrão; alterna para claro em Configurações → Aparência e persiste em `app_settings` (`theme_mode`) |
+| **Status** | Mensagens em pt-BR para sucesso, atualização parcial, modo local/servidor e falhas de validação, rede ou servidor |
+| **Download seguro** | Bloqueia hosts privados/loopback/reservados, revalida redirecionamentos (máximo 3), timeout de 10 s, limite de 4 MiB e recusa tipos binários |
+| **Privacidade da senha** | A senha de API do FreshRSS é usada apenas em memória e nunca é gravada em SQLite, logs, testes ou documentação |
+
+Recursos que **não** existem hoje: tradução de artigos, "Ler depois", pastas temáticas, descoberta de fontes sugeridas, leitura do texto completo fora do feed, atualização automática em segundo plano, importação/exportação OPML e extensão de navegador.
+
+---
+
+## 🖥️ Interface do aplicativo
+
+A interface usa um shell de três painéis no desktop: **Fontes → Artigos → Leitura**.
+O tema escuro é o padrão; o tema claro fica disponível em *Configurações → Aparência*.
+
+As imagens abaixo são **capturas reais** da janela Flet 1.1.5 no Windows, feitas com um banco SQLite temporário de demonstração (3 fontes e 7 artigos fictícios), sem credenciais. Os arquivos ficam em [`docs/assets/`](docs/assets/).
+
+**Desktop em tema escuro (1280×720):**
+
+![Desktop do Leitor RSS em tema escuro](docs/assets/captura-desktop-escuro.png)
+
+**Desktop em tema claro (1280×720):**
+
+![Desktop do Leitor RSS em tema claro](docs/assets/captura-desktop-claro.png)
+
+**Layout compacto em tema escuro (480×860):**
 
 <p align="center">
-  <img src="docs/assets/ui-mobile.svg" alt="Interface compacta do Leitor RSS em duas telas: Fontes e Artigos" width="620">
+  <img src="docs/assets/captura-compacto-escuro.png" alt="Layout compacto do Leitor RSS na tela de fontes" width="360">
 </p>
 
-Os arquivos vetoriais ficam em [`docs/assets/ui-desktop.svg`](docs/assets/ui-desktop.svg) e [`docs/assets/ui-mobile.svg`](docs/assets/ui-mobile.svg).
+> As ilustrações antigas `ui-desktop.svg` e `ui-mobile.svg` continuam em `docs/assets/`, mas **não** são capturas reais e não representam o shell atual.
 
-## Requisitos
+### Barra superior
 
-- Python 3.13 e [uv](https://docs.astral.sh/uv/).
-- Para gerar builds mobile (APK/IPA) ou web: Flutter/Android SDK/Xcode conforme o alvo, instalados à parte e compatíveis com o Flet CLI 1.1.5.
+- **Marca Leitor RSS:** ícone de feed em laranja e o nome do app.
+- **Busca:** campo preenchido com o texto *Pesquisar artigos, fontes e assuntos...*; digitar filtra a lista em tempo real.
+- **Atualizar:** no desktop aparece como botão rotulado com ícone de atualização; no compacto vira um botão de ícone com tooltip *Atualizar*.
+- **Configurações:** no desktop aparece como botão rotulado; no compacto vira um botão de ícone com tooltip *Configurações*. Abre o diálogo com Aparência e Servidor FreshRSS.
 
-## Instalação e execução
+### Barra de status
+
+Fica logo abaixo da barra superior:
+
+- À esquerda, a mensagem de status da última ação (ex.: `Pronto.`, `Fonte adicionada: Ciência Hoje`, `Artigo marcado como lido.` ou uma mensagem de erro).
+- À direita, o **selo de modo**: `Modo local (sem servidor)` ou `Servidor FreshRSS`.
+
+### Barra lateral de fontes
+
+- **Adicionar fonte:** botão preenchido que abre o diálogo de cadastro de URL de feed.
+- **Navegação principal:** *Todas as notícias*, *Não lidos* e *Favoritos*, cada uma com contador à direita; a visão ativa fica destacada.
+- **Seção FONTES:** lista as fontes cadastradas com ícone de RSS, nome, contador de não lidos e botão de remover (com tooltip *Remover <nome>*). Sem fontes, mostra o texto de estado vazio.
+- O layout se adapta ao redimensionamento: com largura lógica **≥ 900 px** os três painéis aparecem lado a lado; **abaixo de 900 px** entra o layout compacto.
+- A largura física reportada pelo Flet é convertida para pixels lógicos usando `device_pixel_ratio` da página.
+
+### Lista de artigos
+
+- **Cabeçalho:** título da visão ativa (`Todas as notícias`, `Não lidos`, `Favoritos` ou o nome da fonte), subtítulo `N não lidos · Mais recentes` e botão de ícone *Marcar tudo como lido*.
+- **Somente não lidos:** checkbox exibido apenas em Favoritos e ao abrir uma fonte; combina com a busca e muda a lista na hora.
+- **Cartões de artigo:**
+  - ponto azul para artigo não lido e cinza para lido;
+  - nome da fonte em destaque, título (até duas linhas), resumo (até duas linhas) e data + estado (`Lido`/`Não lido`);
+  - imagem de capa HTTPS opcional quando o feed publica uma;
+  - estrela para adicionar/remover dos favoritos sem abrir o artigo.
+- Clicar em um cartão seleciona o artigo no painel de leitura (no compacto, abre a tela de leitura).
+
+### Painel de leitura
+
+- Sem artigo selecionado: ícone de livro e a mensagem *Selecione um artigo para ler.*
+- Com artigo selecionado:
+  - **Ações no topo:** favorito (estrela), alternar lido/não lido e abrir link (quando o artigo tem link);
+  - **Kicker:** temas do artigo em maiúsculas separados por `•`, ou o nome da fonte quando não há temas;
+  - **Título** em destaque e **metadados** com fonte, data e tempo estimado de leitura (200 palavras/minuto, mínimo 1 min);
+  - **Estado:** `Lido` ou `Não lido` e `Favorito` quando marcado;
+  - **Temas:** lista de categorias ou `Sem temas`;
+  - **Imagem** de capa opcional (HTTPS) e **resumo** selecionável.
+- A coluna de leitura cresce conforme o espaço disponível e é limitada a 720 px lógicos.
+- Abrir um artigo **não** marca como lido; a marcação é sempre por ação explícita.
+
+### Layout compacto
+
+Abaixo de 900 px lógicos, a interface vira um fluxo de telas:
+
+1. **Fontes:** barra superior com marca, ícones *Atualizar*/*Configurações* e busca abaixo; depois barra lateral em largura total.
+2. **Artigos:** ao escolher uma visão ou fonte, aparece o botão *Voltar às fontes* e a lista de cartões.
+3. **Leitura:** ao clicar em um cartão, aparece o botão *Voltar aos artigos* e o detalhe do artigo.
+
+Ao redimensionar de volta para largura desktop, o app volta aos três painéis preservando a visão e o artigo selecionado quando ainda existem.
+
+### Diálogos
+
+- **Adicionar fonte:** campo *URL do feed*, texto de apoio, botões *Cancelar* e *Adicionar*. Valida URL `http(s)`, exibe erros de rede, HTTP, conteúdo inválido e duplicidade; Enter no campo também envia.
+- **Configurações:**
+  - **Aparência:** mostra o tema atual e alterna entre *Usar tema claro* e *Usar tema escuro*;
+  - **Servidor FreshRSS:** campos *URL do servidor*, *Usuário* e *Senha de API* (oculta), texto explicando que a senha só fica em memória, e botões *Usar modo local*, *Cancelar* e *Conectar*;
+  - ao reabrir, URL e usuário salvos são preenchidos, mas a senha volta vazia.
+
+---
+
+## 🔁 Fluxos sugeridos
+
+```mermaid
+flowchart TD
+    A["Adicionar fonte<br/>URL RSS/Atom"] --> B["Atualizar<br/>baixa e importa artigos"]
+    B --> C{"Filtrar"}
+    C -->|"Todas / Não lidos"| D["Lista de cartões"]
+    C -->|"Favoritos"| E["Somente favoritos<br/>+ opção não lidos"]
+    C -->|"Fonte"| F["Artigos da fonte<br/>+ opção não lidos"]
+    D --> G["Selecionar artigo"]
+    E --> G
+    F --> G
+    G --> H["Ler, favoritar,<br/>marcar lido ou abrir link"]
+    H --> I["Atualizar ou trocar visão"]
+    I --> C
+```
+
+| Fluxo | Quando usar | Caminho no app | Resultado |
+|---|---|---|---|
+| **Primeiro uso** | Ainda não há fontes | *Adicionar fonte* → informar URL → *Adicionar* | Fonte criada e artigos importados; a visão abre na fonte nova |
+| **Leitura diária** | Quero ver o que chegou | *Atualizar* → *Não lidos* → clicar em um cartão | Lista atualizada e artigo aberto no painel de leitura |
+| **Triagem rápida** | Quero limpar a fila | *Todas as notícias* → ler/marcar lidos → *Marcar tudo como lido* | Contadores de não lidos zerados na visão |
+| **Rever favoritos** | Quero reler o que guardei | *Favoritos* → marcar *Somente não lidos* se quiser | Lista apenas dos favoritos, com filtro opcional |
+| **Acompanhar uma fonte** | Quero focar em um veículo | Clicar na fonte na barra lateral | Artigos só daquela fonte, com opção *Somente não lidos* |
+| **Trocar o tema** | Prefiro interface clara ou escura | *Configurações* → *Aparência* → alternar tema | Tema aplicado e salvo em `app_settings` |
+| **Usar FreshRSS** | Já tenho um servidor FreshRSS | *Configurações* → preencher URL/usuário/senha → *Conectar* | Assinaturas e artigos do servidor aparecem no app; senha fica só em memória |
+| **Voltar ao local** | Quero ler offline de novo | *Configurações* → *Usar modo local* | Cliente do servidor é fechado e o banco local volta a ser usado |
+
+> 💡 **Regra de ouro:** o app não decide por você. Ele não assina fontes, não marca artigos como lidos ao abrir e não salva senhas.
+
+---
+
+## 🚀 Como rodar
+
+**Pré-requisitos:** Python 3.13 e [uv](https://docs.astral.sh/uv/).
 
 ```powershell
+# 1) instalar ambiente e dependências
 uv sync --python 3.13
+
+# 2) runtime desktop nativo (Flet 1.1.5)
+uv pip install flet-desktop==1.1.5
+
+# 3) abrir o app
 uv run leitor-rss
 ```
 
@@ -45,58 +261,78 @@ Alternativa equivalente:
 uv run python -m rss_reader
 ```
 
-Na primeira execução, o app abre em **modo local** com o banco padrão. Para usar outro caminho de banco, defina `LEITOR_RSS_DB` antes de iniciar:
+> O `pyproject.toml` declara `flet>=1.1.5`, mas não declara `flet-desktop`. Neste ambiente, `flet-desktop==1.1.5` foi instalado manualmente no `.venv` para validar a janela desktop nativa. Um `uv sync` pode removê-lo; nesse caso, reinstale-o antes de abrir a janela.
+
+Para usar outro banco SQLite:
 
 ```powershell
 $env:LEITOR_RSS_DB = "D:\dados\rss.sqlite"; uv run leitor-rss
 ```
 
-### Desktop, web e mobile
-
-- **Desktop (Windows, Linux, macOS):** `uv run leitor-rss` (Flet executa como app nativo desktop).
-- **Web:** o mesmo código Flet pode ser empacotado/servido para navegador pelo Flet CLI; não validado automaticamente nesta máquina.
-- **Mobile (Android/iOS):** o código é um app Flet único, com layout compacto testado. O empacotamento usa o Flet CLI, por exemplo `uv run flet build apk --module-name rss_reader.app`; esse build **não foi gerado nem validado** neste ambiente porque exige Flutter e Android SDK.
-
-## Modos de uso
+Sem `LEITOR_RSS_DB`, o banco fica em `~/.leitor_rss/rss.sqlite`.
 
 ### Modo local (padrão)
 
-1. Digite a URL de um feed RSS/Atom (ex.: `https://exemplo.com/rss.xml`) no campo **URL do feed** e clique em **Adicionar**.
-2. O app baixa o feed, valida o conteúdo, cria a fonte e importa os artigos.
-3. Selecione uma fonte (ou **Todas as fontes**) e um artigo para ler; use **Marcar como lido**, **Adicionar aos favoritos**/**Remover dos favoritos**, **Abrir link**, **Marcar tudo como lido**, **Remover** e **Atualizar**.
-4. Use os filtros **Somente não lidos** e **Somente favoritos** (podem ser combinados) e a busca para refinar a lista. A estrela na lista ou no detalhe alterna o favorito.
-5. **Atualizar** busca novamente todas as fontes cadastradas e informa o que mudou; erros por fonte não interrompem as demais.
+1. Abra o app; o selo da barra de status mostra `Modo local (sem servidor)`.
+2. Clique em **Adicionar fonte**, informe a URL de um feed RSS/Atom (ex.: `https://exemplo.com/rss.xml`) e clique em **Adicionar**.
+3. O app baixa o feed, valida o conteúdo, cria a fonte e importa os artigos.
+4. Navegue por **Todas as notícias**, **Não lidos**, **Favoritos** ou por uma fonte; clique em um cartão para ler no painel direito.
+5. Use a busca, o checkbox **Somente não lidos** (em Favoritos/fonte), a estrela, as ações de leitura e **Marcar tudo como lido**.
+6. **Atualizar** busca novamente todas as fontes e informa quantos artigos novos entraram, além de eventuais erros por fonte.
 
-Os dados ficam no SQLite local. Nenhum servidor é necessário.
-
-### Modo servidor (FreshRSS)
+### Modo servidor FreshRSS
 
 1. No FreshRSS, habilite o acesso por API no seu perfil e gere a **senha de API** específica (não é a senha web nem a senha SSH do servidor). Veja a [documentação de acesso mobile/API do FreshRSS](https://freshrss.github.io/FreshRSS/en/users/06_Mobile_access.html).
-2. No app, clique em **Servidor**, informe:
-   - **URL do servidor:** ex.: `https://freshrss.exemplo.com` ou a URL completa `https://freshrss.exemplo.com/api/greader.php` (o app acrescenta `/api/greader.php` se faltar);
+2. No app, abra **Configurações** e preencha:
+   - **URL do servidor:** ex.: `https://freshrss.exemplo.com` ou a URL completa `.../api/greader.php` (o app acrescenta `/api/greader.php` se faltar);
    - **Usuário:** o usuário do FreshRSS;
-   - **Senha de API:** usada apenas para autenticar e mantida em memória.
-3. Clique em **Conectar**. O app autentica (`/accounts/ClientLogin`), valida a conexão, carrega assinaturas e artigos e passa a exibir o selo **Servidor FreshRSS**.
-4. As ações de assinatura, remoção, leitura e favoritos são enviadas ao servidor. Ao terminar, use **Usar modo local** no diálogo **Servidor** para voltar ao modo local — o cliente HTTP do servidor é fechado e a senha sai da memória.
+   - **Senha de API:** usada só para autenticar e mantida em memória.
+3. Clique em **Conectar**. O app autentica em `/accounts/ClientLogin`, valida a conexão, carrega assinaturas e artigos e troca o selo para `Servidor FreshRSS`.
+4. As ações de assinatura, remoção, leitura, favoritos e marcar tudo como lido são enviadas ao servidor.
+5. Para voltar ao banco local, abra **Configurações** e clique em **Usar modo local** — o cliente HTTP do servidor é fechado e a senha sai da memória.
 
 Regras do modo servidor:
 
-- A URL do servidor precisa ser **HTTPS**; `http://` só é aceito em `localhost`, `127.0.0.1` e `::1`. Sem Tailscale/túnel permanente, é possível abrir um túnel SSH local (ex.: redirecionando uma porta local para a porta do FreshRSS no servidor) e conectar em `http://127.0.0.1:<porta>/api/greader.php`.
-- Apenas `server_url` (canonical `.../api/greader.php`) e `server_username` são persistidos no SQLite, na tabela `app_settings`. A senha nunca é salva: ao reabrir o diálogo, o campo de senha aparece vazio.
-- Ao conectar, o app preenche a lista a partir do servidor. Adicionar uma fonte usa `subscription/quickadd` e exige que ela apareça na lista de assinaturas; remover usa `subscription/edit` (`ac=unsubscribe`); marcar/desmarcar usa `edit-tag` com a tag `.../read`; adicionar/remover favorito usa `edit-tag` com a tag `.../starred`; marcar tudo como lido usa `mark-all-as-read` com timestamp em nanossegundos.
-- O tema escolhido (`light`/`dark`) é salvo em `app_settings` (`theme_mode`) e restaurado ao abrir o app; valores ausentes ou inválidos voltam ao tema claro.
+- A URL precisa ser **HTTPS**; `http://` só é aceito em `localhost`, `127.0.0.1` e `::1`.
+- Apenas `server_url` (canonical `.../api/greader.php`) e `server_username` são persistidos em `app_settings`; a senha nunca é salva.
+- Adicionar uma fonte usa `subscription/quickadd` e exige que ela apareça na lista de assinaturas; remover usa `subscription/edit` (`ac=unsubscribe`); marcar/desmarcar usa `edit-tag` com a tag `.../read`; favoritar usa `edit-tag` com a tag `.../starred`; marcar tudo como lido usa `mark-all-as-read` com timestamp em nanossegundos.
+- O servidor não é reconectado automaticamente ao abrir o app: URL e usuário são preenchidos no diálogo, mas a senha precisa ser digitada novamente.
 
-## Persistência e migrações
+### Desktop, web e mobile
+
+- **Desktop (Windows, Linux, macOS):** `uv run leitor-rss` — janela nativa Flet. O fluxo desktop foi capturado em janela real nesta máquina (Windows, 1280×720 e 480×860 no compacto).
+- **Web:** o mesmo código Flet pode ser servido para navegador pelo Flet CLI; **não validado** automaticamente nesta máquina.
+- **Mobile (Android/iOS):** o código é um app Flet único com layout compacto coberto por testes de interação, mas o build (`uv run flet build apk --module-name rss_reader.app`, por exemplo) **não foi gerado nem validado** aqui porque depende de Flutter e Android SDK.
+
+---
+
+## 🔬 Como funciona
+
+### 🗂️ Modo local
+
+O `LocalBackend` implementa o contrato `ReaderBackend` (`list_feeds`, `unread_counts`, `list_articles`, `refresh`, `add_feed`, `remove_feed`, `set_read`, `set_starred`, `mark_all_read`) usando `Storage` (SQLite) e `HttpFetcher`/`parser` para baixar e interpretar os feeds.
+
+- `add_feed` valida a URL, baixa o feed, extrai título, site, artigos, categorias e imagem HTTPS opcional, e persiste tudo em uma transação.
+- `refresh` percorre todas as fontes; cada fonte é processada isoladamente e o relatório final informa sucesso, artigos novos e falhas por fonte.
+- `list_articles` combina fonte, não lidos, favoritos e busca (título, resumo, fonte e temas, sem acento) e ordena pelos mais recentes.
+- O resumo e o título passam por limpeza de HTML, decodificação de entidades, colapso de espaços e limite de tamanho (200 para título, 320 para resumo).
+- Links de artigos e fontes só são aceitos em `http(s)` sem credenciais; imagens só em `https`.
+
+### 🌐 Modo servidor
+
+O `FreshRssClient` fala HTTP com a API Google Reader compatível do FreshRSS usando `httpx`, com timeout, limite de resposta e recusa de redirecionamentos `3xx`. O `FreshRssBackend` adapta esse cliente ao mesmo contrato `ReaderBackend` e mantém um cache em memória espelhando a API; se um `refresh()` falhar, o estado anterior é preservado.
+
+### 💾 Persistência e migrações
 
 - Caminho padrão: `~/.leitor_rss/rss.sqlite` (ou `LEITOR_RSS_DB`).
 - Esquema atual: `PRAGMA user_version = 3`.
-- Migrações são **aditivas e versionadas** em `storage.py`:
-  - v1: tabelas `feeds`, `articles` (com `UNIQUE(feed_id, guid)` e `read` restrito a 0/1) e `app_settings`.
-  - v2: colunas `categories` (JSON) e `image_url` em `articles`, preservando dados existentes.
-  - v3: coluna `starred` (0/1, padrão 0) em `articles`, preservando dados e o estado de leitura existente.
-- A conexão usa `PRAGMA foreign_keys = ON` e um lock próprio (`RLock`) para uso seguro entre threads.
+- Migrações **aditivas e versionadas** em `storage.py`:
+  - **v1:** tabelas `feeds`, `articles` (com `UNIQUE(feed_id, guid)` e `read` restrito a 0/1) e `app_settings`;
+  - **v2:** colunas `categories` (JSON) e `image_url` em `articles`, preservando dados existentes;
+  - **v3:** coluna `starred` (0/1, padrão 0) em `articles`, preservando dados e o estado de leitura existente.
+- `app_settings` guarda `theme_mode`, `server_url` e `server_username`; nunca guarda senha.
 
-## Segurança e limites
+### 🔒 Segurança e limites
 
 | Área | Regra implementada |
 |---|---|
@@ -104,75 +340,224 @@ Regras do modo servidor:
 | Rede local (SSRF) | O `HttpFetcher` resolve o host e recusa IPs privados, loopback, link-local, reservados, multicast ou não especificados. |
 | Redirecionamentos | Seguidos manualmente, no máximo 3; cada salto é revalidado (URL e host público). |
 | Resposta HTTP | Timeout de 10 s; limite de 4 MiB por corpo; status fora de 2xx vira erro legível; `application/pdf`, `application/octet-stream`, `application/zip`, `image/*`, `audio/*` e `video/*` são recusados. |
-| Conteúdo do feed | `feedparser` com validação de versão; títulos/resumos passam por limpeza de HTML, decodificação de entidades, colapso de espaços e limite de tamanho (200 para título, 320 para resumo). |
-| Links e imagens | Links de artigos/fontes só são aceitos em `http(s)` sem credenciais; imagens só em `https`. |
+| Conteúdo do feed | `feedparser` com validação de versão; títulos/resumos normalizados e limitados. |
+| Links e imagens | Links de artigos/fontes só em `http(s)` sem credenciais; imagens só em `https`. |
 | Senha do FreshRSS | Mantida apenas em memória; nunca persistida nem incluída em mensagens de erro; testes verificam que os bytes do SQLite não contêm a senha. |
 | Erros | Falhas de rede, HTTP, autenticação, validação e servidor têm mensagens próprias em pt-BR; redirecionamentos inesperados no servidor são recusados; `3xx` não é seguido automaticamente no cliente FreshRSS. |
 
 Limitações conhecidas:
 
-- O bloqueio de rede privada depende da resolução DNS no momento da busca (proteção contra DNS rebinding não é tratada; o cliente HTTP reconecta pelo hostname).
-- A validação de host do fetcher não se aplica ao modo servidor, que precisa alcançar a instância FreshRSS configurada pelo usuário (inclusive na LAN/Tailscale); a exigência é HTTPS fora de loopback.
+- O bloqueio de rede privada depende da resolução DNS no momento da busca; proteção contra DNS rebinding não é tratada.
+- A validação de host do fetcher não se aplica ao modo servidor, que precisa alcançar a instância FreshRSS configurada pelo usuário (inclusive LAN/Tailscale); a exigência é HTTPS fora de loopback.
 - Não há refresh automático em segundo plano; a atualização é manual.
+- A data dos artigos é formatada em UTC no padrão `dd/mm/aaaa hh:mm UTC`.
 
-## Arquitetura
+---
 
-```
-src/rss_reader/
-  app.py               UI Flet (RssApp), layout desktop/compacto, diálogo do servidor, entrypoints
-  __main__.py          execução via `python -m rss_reader`
-  models.py            dataclasses de domínio + normalização/filtro/formatação puros
-  errors.py            hierarquia RssError (erros de domínio exibíveis)
-  parser.py            parsing RSS/Atom com feedparser -> ParsedFeed
-  fetcher.py           busca HTTP segura com limites e bloqueio de rede privada
-  storage.py           SQLite local-first com migrações versionadas
-  local_backend.py     contrato ReaderBackend + LocalBackend + mensagens de status
-  freshrss_client.py   cliente HTTP da API Google Reader compatível do FreshRSS
-  freshrss_backend.py  adapta o cliente FreshRSS ao contrato ReaderBackend
-```
-
-- Ambos os modos implementam o mesmo contrato `ReaderBackend` (`list_feeds`, `unread_counts`, `list_articles(..., starred_only=...)`, `refresh`, `add_feed`, `remove_feed`, `set_read`, `set_starred`, `mark_all_read`). Os IDs de domínio são `str`: UUIDs locais ou IDs nativos do FreshRSS (`feed/...`, `tag:google.com,...`).
-- A UI depende só do contrato e de fábricas injetáveis (`client_factory`, `open_url`), o que permite testar interações sem host Flutter, sem rede e sem credenciais reais.
-- O modo servidor mantém um cache em memória espelhando a API; `refresh()` atualiza assinaturas e artigos e preserva o estado anterior se a chamada falhar.
-
-Mais detalhes em [`docs/arquitetura.md`](docs/arquitetura.md) e [`docs/adr/001-pesquisa-open-source-e-stack.md`](docs/adr/001-pesquisa-open-source-e-stack.md).
-
-## Testes e cobertura
+## ✅ Testes e qualidade
 
 ```powershell
 uv run pytest
 ```
 
-O `pyproject.toml` já configura `pytest-cov` com branch coverage e **falha abaixo de 100%**. Resultado mais recente (24/12/2026):
+O `pyproject.toml` configura `pytest-cov` com branch coverage e **falha abaixo de 100%**. Resultado mais recente (25/12/2026):
 
-- **187 testes passando**;
-- **100% statements (1115/1115), branches (316/316), functions e lines** em todos os módulos de `src/rss_reader` — sem exclusões nem `pragma: no cover`;
-- testes de UI exercitam cliques/submissões nos handlers reais e verificam o efeito visível na árvore Flet, incluindo favoritos, filtros combinados, tema persistente, layout compacto, redimensionamento, erros, limites e persistência sem senha.
+- **191 testes passando**, incluindo **21 testes de UI**;
+- **100% statements (1257/1257), branches (334/334), functions e lines** em todos os módulos de `src/rss_reader`, sem exclusões nem `pragma: no cover`;
+- testes de UI exercitam cliques/submissões nos handlers reais e verificam o efeito visível na árvore Flet: layout desktop e compacto, largura lógica/DPR, tema persistente, busca, filtros, favoritos, leitura, diálogos, erros e limites.
+
+| Gate | Comando | Falha quando |
+|---|---|---|
+| Suíte completa + cobertura | `uv run pytest` | algum teste falha ou a cobertura fica abaixo de 100% em qualquer métrica |
+| Foco rápido em UI | `uv run pytest tests/test_app.py --no-cov` | algum fluxo de interface regride |
+| Cobertura sem gate | `uv run pytest --no-cov` | algum teste falha (sem medir cobertura) |
+
+> `flet.testing` exige host Flutter e não está disponível neste ambiente. Por isso a UI é testada com `FakePage` em `tests/test_app.py`, que simula `clean/add/update/show_dialog/pop_dialog/run_task/on_resize` e permite chamar handlers reais. A janela nativa Flet 1.1.5 foi validada manualmente com capturas reais (veja [`docs/assets/`](docs/assets/)).
 
 As regras seguidas e o registro dos ciclos TDD estão em [`docs/testing/regras-de-testes.md`](docs/testing/regras-de-testes.md) e [`docs/testing/registro-tdd.md`](docs/testing/registro-tdd.md).
 
-## Pesquisa open source e licenças
+---
 
-Seguindo a regra dos projetos irmãos (`docs/PROJECT_RULES.md:45` do SOAA), a escolha de bibliotecas e referências foi registrada na ADR [`docs/adr/001-pesquisa-open-source-e-stack.md`](docs/adr/001-pesquisa-open-source-e-stack.md). Resumo:
+## 🏗 Stack
 
-- **Adotado:** Flet 1.1.5 (Apache-2.0), `feedparser` 6.0.14 (BSD-2-Clause), `httpx` 0.29.0 (BSD-3-Clause), `sqlite3` da stdlib; `pytest` (MIT) e `pytest-cov` (MIT) em desenvolvimento.
-- **Integrado por contrato HTTP, sem copiar código:** FreshRSS (AGPL-3.0) pela API Google Reader compatível.
-- **Referências de produto/engenharia (sem código copiado):** Ultra RSS Reader (MIT), Turbo Reader (MIT), Fluent Reader (BSD-3-Clause), Newsboat (MIT), Vienna RSS (Apache-2.0), entre outras avaliadas e rejeitadas com justificativa na ADR.
+| Camada | Tecnologia |
+|---|---|
+| Linguagem | Python 3.13 |
+| Interface | [Flet](https://flet.dev) 1.1.5 (Material Design 3) |
+| Parsing de feeds | [feedparser](https://github.com/kurtmckee/feedparser) 6.0.14 |
+| HTTP | [httpx](https://www.python-httpx.org/) 0.29.0 |
+| Banco de dados | SQLite via `sqlite3` da stdlib — migrações versionadas e conexão com `RLock` |
+| Testes | [pytest](https://pytest.org/) 9.2.0 + [pytest-cov](https://github.com/pytest-dev/pytest-cov) 7.1.0 |
+| Servidor opcional | FreshRSS pela API Google Reader compatível |
 
-Nenhum código de terceiros foi copiado para este repositório.
+O fluxo local é sempre: a interface Flet conversa com o contrato `ReaderBackend`; `LocalBackend` usa `HttpFetcher`, `parser` e `Storage` (SQLite no disco). No modo servidor, `FreshRssBackend` usa `FreshRssClient` via HTTP e mantém um cache em memória.
 
-## Limitações e próximos passos
+---
 
-- **Integração real com FreshRSS (somente leitura) validada em 24/12/2026:** por túnel SSH local e sem persistir credenciais, o cliente real autenticou (`ClientLogin`), obteve o token de escrita, listou **23 assinaturas** e buscou artigos (`fetch_articles` retornou 100 itens, limite padrão da chamada), com 0 erros no `refresh()`. O diálogo **Servidor** do app conectou com o cliente real, exibiu o selo **Servidor FreshRSS**, fechou o diálogo e gravou apenas `server_url`/`server_username` no SQLite (senha ausente do arquivo). As operações de **escrita** no servidor real (`quickadd`, `unsubscribe`, `edit-tag`, `mark-all-as-read`) **não** foram executadas para não alterar dados remotos; essas continuam cobertas apenas por `httpx.MockTransport` e cliente falso.
-- **Credenciais:** a senha de API usada nessa validação não está neste repositório nem em arquivos/documentação; o app mantém a senha apenas em memória.
-- **Builds mobile/web não gerados**: o código é Flet único e o layout compacto está coberto por testes de interação, mas o empacotamento depende de Flutter/Android SDK/Xcode nesta máquina.
-- Recursos ainda não implementados: atualização automática periódica, importação/exportação OPML, pastas/labels editáveis na UI, busca full-text offline (FTS5) e leitura do conteúdo completo do artigo.
-- A UI não foi aberta em janela Flutter real nesta máquina; os SVGs do README são ilustrações autorais do layout com dados fictícios, não capturas de tela. O tema claro/escuro é persistido em `app_settings` (`theme_mode`), mas o modo servidor (URL/usuário) não é reconectado automaticamente ao abrir o app.
+## 📁 Estrutura de pastas
 
-## Documentação
+<details>
+<summary><b>Expandir árvore</b></summary>
 
-- [`AGENTS.md`](AGENTS.md) — regras para agentes e contribuidores.
-- [`docs/arquitetura.md`](docs/arquitetura.md) — módulos, contratos, fluxos e esquema SQLite.
-- [`docs/adr/001-pesquisa-open-source-e-stack.md`](docs/adr/001-pesquisa-open-source-e-stack.md) — pesquisa open source, licenças, adotados/adaptados/rejeitados.
-- [`docs/testing/regras-de-testes.md`](docs/testing/regras-de-testes.md) — regra obrigatória de testes adaptada ao projeto.
-- [`docs/testing/registro-tdd.md`](docs/testing/registro-tdd.md) — ciclos Red/Green/Refactor e medições de cobertura.
+```
+leitor_rss/
+├── src/
+│   └── rss_reader/
+│       ├── __init__.py          # versão do pacote
+│       ├── __main__.py          # execução via `python -m rss_reader`
+│       ├── app.py               # RssApp: UI Flet, layout desktop/compacto, diálogos e entrypoints
+│       ├── ui_theme.py          # tokens visuais, paletas escura/clara e medidas do layout
+│       ├── models.py            # dataclasses de domínio + normalização/filtro/formatação puros
+│       ├── errors.py            # hierarquia RssError (erros de domínio exibíveis)
+│       ├── parser.py            # parsing RSS/Atom com feedparser -> ParsedFeed
+│       ├── fetcher.py           # busca HTTP segura com limites e bloqueio de rede privada
+│       ├── storage.py           # SQLite local-first com migrações versionadas
+│       ├── local_backend.py     # contrato ReaderBackend + LocalBackend + mensagens de status
+│       ├── freshrss_client.py   # cliente HTTP da API Google Reader compatível do FreshRSS
+│       └── freshrss_backend.py  # adapta o cliente FreshRSS ao contrato ReaderBackend
+├── tests/
+│   ├── conftest.py              # fixtures de XML RSS/Atom
+│   ├── test_app.py              # testes de UI com FakePage (21 testes)
+│   ├── test_models.py
+│   ├── test_parser.py
+│   ├── test_fetcher.py
+│   ├── test_storage.py
+│   ├── test_local_backend.py
+│   ├── test_freshrss_client.py
+│   ├── test_freshrss_backend.py
+│   └── test_entrypoints.py
+├── docs/
+│   ├── arquitetura.md           # módulos, contratos, fluxos e schema SQLite
+│   ├── adr/
+│   │   └── 001-pesquisa-open-source-e-stack.md
+│   ├── assets/                  # capturas reais da janela + ilustrações antigas
+│   └── testing/
+│       ├── regras-de-testes.md
+│       └── registro-tdd.md
+├── AGENTS.md                    # regras obrigatórias para agentes e contribuidores
+├── pyproject.toml               # dependências, script `leitor-rss` e gate de cobertura 100%
+├── uv.lock
+└── README.md
+```
+
+</details>
+
+---
+
+## ❔ FAQ
+
+**O app precisa de internet?**
+No modo local, só para baixar/atualizar os feeds e abrir links de artigos. A leitura do que já está no SQLite funciona offline. O modo servidor precisa alcançar a instância FreshRSS configurada.
+
+**Onde ficam meus dados?**
+Em um SQLite no seu disco: `~/.leitor_rss/rss.sqlite` por padrão, ou o caminho definido em `LEITOR_RSS_DB`.
+
+**A senha do FreshRSS é salva?**
+Não. Ela fica apenas em memória durante a sessão e nunca é gravada em SQLite, logs ou mensagens de erro. Apenas URL e usuário do servidor são persistidos para preencher o diálogo na próxima vez.
+
+**Por que o app abre no tema escuro?**
+O tema escuro é o padrão do shell atual. O tema claro fica salvo em `app_settings` (`theme_mode = light`) e é restaurado nas próximas sessões; valores ausentes ou inválidos voltam ao escuro.
+
+**Funciona em celular?**
+O layout compacto (abaixo de 900 px lógicos) é coberto por testes de interação, mas o build mobile ainda não foi gerado nem validado. O código é um app Flet único.
+
+**Tem tradução, "Ler depois", pastas temáticas ou descoberta de fontes?**
+Não. Esses recursos aparecem em protótipos/backlog, mas não estão implementados e não são exibidos como se existissem.
+
+**Tem atualização automática?**
+Não. **Atualizar** é manual; não há refresh em segundo plano.
+
+**Como conectar em um FreshRSS só acessível por túnel?**
+Abra um túnel SSH local (ex.: redirecionando uma porta local para a porta do FreshRSS no servidor) e use `http://127.0.0.1:<porta>/api/greader.php`; `http://` é aceito apenas em loopback.
+
+**Posso usar no navegador ou empacotar para desktop?**
+O mesmo código Flet pode ser empacotado/servido pelo Flet CLI. Neste ambiente, só a janela desktop nativa (com `flet-desktop==1.1.5`) e os testes automatizados foram validados; builds web e mobile não foram.
+
+---
+
+## 🔒 Privacidade
+
+**Local-first, sem telemetria.** Os dados de leitura, fontes, temas, imagens e favoritos ficam no SQLite do app. No modo servidor, o app só conversa com a URL do FreshRSS informada por você, usando HTTPS fora de loopback.
+
+A senha de API do FreshRSS nunca é persistida; as únicas configurações salvas são `theme_mode`, `server_url` e `server_username`. O `HttpFetcher` bloqueia endereços privados, loopback, link-local, reservados e multicast, revalida cada redirecionamento e limita tempo/tamanho das respostas.
+
+---
+
+## 🗺 Roadmap
+
+**Concluído e coberto por testes**
+
+- [x] Modo local com SQLite, migrações aditivas v1–v3 e leitura offline.
+- [x] Cadastro, atualização, remoção e contagem de não lidos por fonte.
+- [x] Visões Todas as notícias, Não lidos e Favoritos; filtro contextual *Somente não lidos*.
+- [x] Busca sem acentos em título, resumo, fonte e temas.
+- [x] Marcar lido/não lido, favoritar, marcar tudo como lido e abrir link.
+- [x] Integração FreshRSS pela API Google Reader (com senha só em memória).
+- [x] Tema escuro padrão e tema claro persistido entre sessões.
+- [x] Redesenho da interface com topbar, barra de status, sidebar, cartões e leitor; capturas reais em `docs/assets/`.
+- [x] Suíte com 100% de cobertura em statements, branches, functions e lines.
+
+**Pendente ou parcialmente validado**
+
+- [ ] Validar integração real com FreshRSS em novas versões e cobrir escrita remota em ambiente de teste (as operações de escrita seguem cobertas só por mocks/cliente falso; a validação real de 24/12/2026 foi somente leitura).
+- [ ] Reconectar automaticamente ao servidor FreshRSS sem redigitar a senha (exigiria cofre nativo; hoje não existe).
+- [ ] Importação/exportação OPML.
+- [ ] Atualização automática periódica em segundo plano.
+- [ ] Leitura do conteúdo completo do artigo (extração do HTML da página).
+- [ ] Busca full-text offline com FTS5.
+- [ ] Tradução de artigos (sem segundo motor de tradução).
+- [ ] "Ler depois" e pastas inteligentes/temáticas.
+- [ ] Descoberta de fontes sugeridas (com curadoria e opt-in).
+- [ ] Extensão de navegador e integração com FreshRSS.
+- [ ] Builds web e mobile gerados e validados.
+- [ ] Licença definida no repositório.
+
+---
+
+## 👋 Contribuindo
+
+Projeto pessoal, mas contribuições são bem-vindas. Antes de abrir um PR, siga as regras de [`AGENTS.md`](AGENTS.md):
+
+1. **TDD:** registre o comportamento observável, escreva o teste e rode para ver falhar (Red); depois implemente o mínimo (Green) e refatore.
+2. **Cobertura 100%:** `uv run pytest` precisa passar com 100% em statements, branches, functions e lines — sem reduzir thresholds nem adicionar `pragma: no cover`.
+3. **Testes de UI por interação + efeito visível:** clique/submeta pelos handlers reais e verifique o que muda na tela e nos argumentos enviados ao backend.
+4. **Migrações SQLite aditivas e testadas** para qualquer mudança de esquema.
+5. **Sem segredos:** nunca grave senhas, tokens ou credenciais reais em arquivos, testes, docs, logs ou commits.
+6. **Commits:** um commit por intenção, assunto imperativo em inglês com até 50 caracteres, corpo em pt-BR quando necessário; nunca `git add -A` sem revisar.
+7. **Documentação viva:** atualize README, ADRs, docs de arquitetura/testes e o registro TDD junto com o código.
+
+```powershell
+uv sync --python 3.13
+uv run pytest
+```
+
+---
+
+## 📚 Referências
+
+| Tema | Link |
+|---|---|
+| Interface | [Flet](https://flet.dev) · [Material Design 3](https://m3.material.io/) |
+| Parsing de feeds | [feedparser](https://github.com/kurtmckee/feedparser) |
+| HTTP | [httpx](https://www.python-httpx.org/) |
+| Banco local | [SQLite](https://www.sqlite.org/) |
+| Servidor opcional | [FreshRSS](https://freshrss.org/) · [documentação da API mobile](https://freshrss.github.io/FreshRSS/en/users/06_Mobile_access.html) |
+| Testes | [pytest](https://pytest.org/) · [pytest-cov](https://github.com/pytest-dev/pytest-cov) |
+| Pesquisa open source | [`docs/adr/001-pesquisa-open-source-e-stack.md`](docs/adr/001-pesquisa-open-source-e-stack.md) |
+| Arquitetura | [`docs/arquitetura.md`](docs/arquitetura.md) |
+| Regras de teste | [`docs/testing/regras-de-testes.md`](docs/testing/regras-de-testes.md) |
+| Registro TDD | [`docs/testing/registro-tdd.md`](docs/testing/registro-tdd.md) |
+
+---
+
+## 📜 Licença
+
+Ainda não há arquivo `LICENSE` neste repositório e a licença do projeto não foi definida. As licenças das bibliotecas e referências avaliadas estão registradas em [`docs/adr/001-pesquisa-open-source-e-stack.md`](docs/adr/001-pesquisa-open-source-e-stack.md).
+
+---
+
+<div align="center">
+
+**Leitor RSS** · seus feeds, suas regras, seus dados.
+
+</div>

@@ -1,6 +1,6 @@
 # Registro TDD — Leitor RSS
 
-Histórico dos ciclos Red → Green → Refactor seguidos no desenvolvimento. Datas em 24/12/2026.
+Histórico dos ciclos Red → Green → Refactor seguidos no desenvolvimento. Ciclos 1–3 em 24/12/2026; ciclo 4 em 25/12/2026.
 
 ## Preparação
 
@@ -79,25 +79,49 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 - Suíte completa: **187 testes passando**, **100% de cobertura (1115 statements, 316 branches, 0 faltando)**.
 - Documentação visual: criados `docs/assets/ui-desktop.svg` e `docs/assets/ui-mobile.svg` como ilustrações autorais com dados fictícios (não capturas reais), validados como XML e renderizados em Chrome headless para conferência visual; README ganhou a seção **Interface** com as duas imagens.
 
+## Ciclo 4 — Redesenho da interface (shell escuro, três painéis e compacto)
+
+### Red
+
+- Novo shell desktop inspirado na imagem de referência: barra superior com marca, busca preenchida, ações rotuladas **Atualizar** (`TextButton`) e **Configurações** (`TextButton`), selo de modo movido para a barra de status, sidebar com **Adicionar fonte** como `FilledButton` e seção **FONTES** em maiúsculas, cartões e leitor com mais contraste.
+- `tests/test_app.py` atualizado primeiro para o comportamento observável: 7 testes falharam (Red) pelos motivos esperados — ausência de `TextButton` "Atualizar"/"Configurações", `FilledButton` "Adicionar fonte", texto "FONTES", selo fora da topbar e ícones no compacto.
+- Também foram escritos testes de largura lógica/DPR, breakpoint 900 px, leitor limitado a 720 px, `page.width is None` e `width` explícito do container raiz.
+
+### Green
+
+- Criado `src/rss_reader/ui_theme.py` com `Palette` (incluindo `button`), `DARK_PALETTE`, `LIGHT_PALETTE`, `palette_for`, `SIDEBAR_WIDTH = 230`, `ARTICLE_LIST_WIDTH = 320` e `READING_MAX_WIDTH = 720`.
+- `src/rss_reader/app.py` reescrito para o shell escuro: topbar desktop/compacta, selo de modo na barra de status, sidebar com contadores/remoção e `FilledButton`, cartões com ponto de lido/não lido, estrela, imagem HTTPS opcional, leitor com ações em ícones, kicker de temas/fonte, título, metadados, estado, temas, imagem e resumo, além dos diálogos **Adicionar fonte** e **Configurações** (Aparência + FreshRSS).
+- Tema escuro passou a ser o padrão; `"light"` restaura o tema claro e valores ausentes/inválidos caem no escuro.
+- Largura física do Flet 1.1.5 convertida para pixels lógicos com `page.media.device_pixel_ratio`; `COMPACT_BREAKPOINT` alterado de 760 para 900 para evitar leitor estreito demais em desktop pequeno. Container raiz recebe `width` explícito e `_on_resize` sempre re-renderiza.
+- Recursos fictícios da referência (tradução, "Ler depois", pastas temáticas, parágrafos inventados e descoberta de fontes) **não** foram implementados nem exibidos como se existissem.
+
+### Verificação e validação visual
+
+- Suíte completa: **191 testes passando** (21 de UI), **100% de cobertura — 1257 statements, 334 branches, 0 faltando**.
+- Janela real Flet 1.1.5 validada no Windows em 25/12/2026 com banco SQLite temporário de demonstração (3 fontes, 7 artigos, sem credenciais): capturas reais em tema escuro (1280×720), tema claro (1280×720) e layout compacto (480×860) em `docs/assets/captura-desktop-escuro.png`, `captura-desktop-claro.png` e `captura-compacto-escuro.png`.
+- Os SVGs antigos `ui-desktop.svg`/`ui-mobile.svg` permanecem no repositório como ilustrações antigas, explicitamente identificadas no README como não sendo capturas reais.
+
 ## O que os testes de UI cobrem
 
-- **Desktop:** título da página, tema claro, selo de modo local, status "Pronto.", três painéis, estado vazio, botões principais, ausência de botões de voltar.
+- **Desktop:** título da página, tema escuro padrão, selo "Modo local (sem servidor)" na barra de status, status "Pronto.", topbar sem o selo, `TextButton` "Atualizar"/"Configurações", `FilledButton` "Adicionar fonte", seção "FONTES", três painéis, estado vazio, contadores e ausência de botões de voltar.
+- **Largura e responsividade:** largura física convertida por DPR, `width` explícito da raiz, leitor limitado a 720 px, `page.width=None` tratado como desktop, breakpoint 900 px lógicos, redimensionamento preservando ou alternando o layout.
 - **Adicionar fonte:** URL inválida mantém o valor digitado e mostra erro; sucesso limpa o campo, cria a fonte, mostra status, contador e artigo; duplicata e erro de rede exibem mensagem.
 - **Seleção e detalhe:** clicar em fonte filtra artigos e marca seleção; clicar em artigo mostra título, fonte/data, temas, resumo, imagem HTTPS, botões de lido e abrir link; alternar lido/não lido atualiza status, subtítulos e contadores; artigo sem extras mostra "Sem temas"/"Sem resumo." e esconde link/imagem.
-- **Busca e filtros:** busca sem acentos em título/resumo; "Somente não lidos" e "Somente favoritos" combinados; estado vazio.
-- **Favoritos:** estrela na lista (`trailing`) e no detalhe alternam favorito, atualizam status, ícones, tooltip, texto "Favorito" e filtro; erro do servidor mantém estado e mostra mensagem; backend servidor recebe `edit_starred`.
+- **Busca e filtros:** busca sem acentos em título/resumo/fonte/temas; "Somente não lidos" contextual em Favoritos e fonte; visão Favoritos; estado vazio.
+- **Favoritos:** estrela na lista e no detalhe alternam favorito, atualizam status, ícones, tooltip, texto "Favorito" e filtro; erro do servidor mantém estado e mostra mensagem; backend servidor recebe `edit_starred`.
 - **Refresh:** sem fontes, sucesso (0/1/2 novos), parcial com erros e falha total.
 - **Marcar tudo como lido:** escopo por fonte selecionada e total, mensagem para 0/1/N.
 - **Remover fonte:** removida selecionada ou não selecionada, preserva seleção, limpa artigos.
-- **Compacto:** navegação fontes → artigos → detalhe e voltar; resize alterna layouts preservando estado; filtro no modo compacto.
-- **Tema:** alterna claro/escuro, atualiza ícone, persiste `theme_mode` no SQLite e restaura entre sessões; valor inválido volta ao claro.
+- **Compacto:** barra superior com ícones "Atualizar"/"Configurações", navegação fontes → artigos → detalhe e botões de voltar; resize alterna layouts preservando estado; filtro no modo compacto.
+- **Tema:** diálogo Configurações com Aparência, alterna claro/escuro, atualiza rótulo/ícone, persiste `theme_mode` no SQLite e restaura entre sessões; ausente/inválido cai no escuro.
 - **Servidor:** diálogo com campos e senha oculta/vazia; conexão bem-sucedida chama a fábrica com URL/usuário/senha, autentica, atualiza dados, persiste apenas `server_url` canonical e `server_username`, fecha o diálogo, não grava a senha (checagem dos bytes do SQLite); reabertura preenche URL/usuário e mantém senha vazia; cancelar mantém estado; validação e erro de autenticação mantêm modo local e fecham o cliente pendente; erros de operação no servidor preservam dados; reconexão fecha o cliente anterior; voltar ao modo local fecha o cliente e restaura fontes locais (inclusive quando já está local).
 - **Abrir link:** callback injetado e caminho padrão chamando `page.run_task(ft.UrlLauncher().launch_url, url)`.
 - **Entrypoints:** `run()` chama `ft.run(main)`, `python -m` executa o módulo, `main(page)` monta o app com storage padrão e `build_default_storage` respeita `LEITOR_RSS_DB` e o caminho padrão `~/.leitor_rss/rss.sqlite`.
 
 ## Limitações da validação
 
-- A UI não foi aberta em janela real neste ambiente; a validação é pela árvore Flet com `FakePage` (sem host Flutter). Um smoke manual em desktop e mobile é recomendado antes de release. Os SVGs do README ilustram o layout com dados fictícios, mas não substituem capturas de uma execução real.
+- A validação automatizada da UI continua sendo pela árvore Flet com `FakePage` (sem host Flutter), porque `flet.testing` exige Flutter indisponível neste ambiente. Em 25/12/2026 a janela real Flet 1.1.5 foi aberta manualmente no Windows (1280×720 e 480×860 no compacto) e capturada; isso valida renderização desktop, não builds web/mobile nem jornada E2E automatizada na janela. Os SVGs antigos do README são ilustrações antigas com dados fictícios e não capturas reais.
+- `flet-desktop==1.1.5` foi instalado só no `.venv` via `uv pip install` (não está no `pyproject.toml`); um `uv sync` pode removê-lo.
 
 ## Validação real somente leitura — 24/12/2026
 

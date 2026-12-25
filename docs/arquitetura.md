@@ -11,7 +11,7 @@ RssApp (Flet)
    └── FreshRssBackend ── FreshRssClient (httpx) ── API Google Reader (/api/greader.php)
 ```
 
-O app sempre inicia em modo local. O modo servidor só é ativado por ação explícita no diálogo **Servidor**.
+O app sempre inicia em modo local. O modo servidor só é ativado por ação explícita no diálogo **Configurações**.
 
 ## Módulos (`src/rss_reader/`)
 
@@ -25,7 +25,8 @@ O app sempre inicia em modo local. O modo servidor só é ativado por ação exp
 | `local_backend.py` | Protocolos `FeedFetcher` e `ReaderBackend`; `LocalBackend` (inclui `set_starred` e `list_articles(..., starred_only=...)`); funções puras `format_refresh_message` e `format_mark_all_message` para mensagens de status. | — |
 | `freshrss_client.py` | `validate_server_url` (HTTPS obrigatório fora de loopback, canonicaliza `.../api/greader.php`), `FreshRssClient` com login lazy via `ClientLogin`, token de escrita em cache, `_send` com mapeamento de erros (401/403→`AuthError`, 3xx e outros status→`ServerError`, timeout/HTTPError→`FetchError`), parsing de itens do servidor (`parse_server_item`, categorias, tags `read`/`starred`, imagem HTTPS, links, timestamps) e operações `list_subscriptions`, `fetch_articles`, `quickadd`, `unsubscribe`, `edit_tag`, `edit_starred`, `mark_all_read`, `close`. | `httpx` |
 | `freshrss_backend.py` | Protocolo `FreshRssApi`; `FreshRssBackend` implementa `ReaderBackend` com cache em memória; `refresh` preserva o cache se a chamada falhar; `add_feed` normaliza URL, recusa duplicata, chama `quickadd`, atualiza e exige a fonte na lista; `remove_feed`, `set_read`, `set_starred` (via `dataclasses.replace`), `list_articles` com filtros de não lidos/favoritos e `mark_all_read` (stream `feed/<id>` ou `user/-/state/com.google/reading-list`, timestamp em nanossegundos com clock injetável). | — |
-| `app.py` | `RssApp`: monta a página Flet, mantém estado de seleção/busca/filtros (`_unread_only`, `_starred_only`)/status/modo, renderiza layout desktop (3 painéis) ou compacto, estrelas na lista/detalhe, diálogo do servidor, tema claro/escuro persistido em `app_settings` (`theme_mode`) e abertura de links (`UrlLauncher` ou callback injetado); `build_default_storage`, `main(page)` e `run()`. | `flet` |
+| `ui_theme.py` | Tokens e paletas Material 3: `Palette` (inclui `button`), `DARK_PALETTE`, `LIGHT_PALETTE`, `palette_for(theme_mode)`, medidas `SIDEBAR_WIDTH = 230`, `ARTICLE_LIST_WIDTH = 320` e `READING_MAX_WIDTH = 720`. | `flet` |
+| `app.py` | `RssApp`: monta a página Flet, mantém estado de modo (`_mode`), seleção, busca (`_query`), filtro contextual (`_unread_only`), status, layout compacto e paleta ativa. Renderiza shell escuro por padrão com topbar (marca, busca, ações rotuladas no desktop ou botões de ícone no compacto), barra de status com selo de modo, sidebar (Adicionar fonte, Todas as notícias, Não lidos, Favoritos, seção FONTES com contadores/remoção), cartões de artigo e painel de leitura; converte largura física em lógica por `device_pixel_ratio`, usa breakpoint 900 px lógicos, diálogos de adicionar fonte e Configurações (Aparência + Servidor FreshRSS), tema escuro/claro persistido em `app_settings` (`theme_mode`, padrão escuro), abertura de links (`UrlLauncher` ou callback injetado); `build_default_storage`, `main(page)` e `run()`. | `flet` |
 | `__main__.py` | Executa `run()` para permitir `python -m rss_reader`. | — |
 
 ## Contrato `ReaderBackend`
@@ -55,13 +56,14 @@ def mark_all_read(self, feed_id: str | None = None) -> int
 
 ## Fluxo da UI (`app.py`)
 
-- **Estado:** `_mode` (`local`/`server`), `_backend`, `_selected_feed_id`, `_selected_article_id`, `_query`, `_unread_only`, `_starred_only`, `_status`, `_compact`, `_compact_view` (`feeds`/`articles`/`detail`).
-- **Responsividade:** `COMPACT_BREAKPOINT = 760`. `page.width is None` é tratado como desktop. `page.on_resize` recalcula o modo compacto; mudanças de layout preservam a seleção e voltam o fluxo compacto para `feeds`.
-- **Controles persistentes:** campo/botão de adicionar, busca, checkboxes "Somente não lidos" e "Somente favoritos", listas de fontes/artigos/detalhe com estrela por artigo, botões de atualizar/marcar tudo/servidor, botão de tema e selo de modo. `_render()` atualiza os controles e recria a árvore raiz.
-- **Favoritos:** a estrela na lista (`trailing`) e o botão no detalhe chamam `_on_toggle_starred`; o status exibe "Artigo adicionado aos favoritos."/"Artigo removido dos favoritos." e erros do backend viram status sem alterar o estado. O detalhe mostra "Favorito" quando aplicável.
-- **Tema:** `mount()` lê `theme_mode` de `app_settings` (`"dark"` → escuro; ausente/inválido → claro), define o ícone correspondente e `_on_toggle_theme` persiste `"dark"`/`"light"` antes de atualizar a página.
-- **Compacto:** `Feeds` → clique numa fonte abre `Artigos`; clique num artigo abre `Leitura`; botões "Voltar às fontes"/"Voltar aos artigos".
-- **Diálogo do servidor:** campos URL/usuário/senha (senha com `password=True` e vazia ao abrir), botões **Usar modo local**, **Cancelar** e **Conectar**. Ao conectar: cria cliente pela fábrica, monta `FreshRssBackend`, chama `connect()`; em erro fecha o cliente pendente e mostra a mensagem no diálogo; em sucesso fecha o cliente anterior (se houver), salva apenas `server_url` e `server_username`, fecha o diálogo e atualiza. Ao voltar ao modo local: fecha o cliente, restaura o backend local, limpa seleção e recarrega. O estado do modo servidor não é restaurado automaticamente na abertura do app.
+- **Estado:** `_mode` (`local`/`server`), `_backend`, `_selected_feed_id`, `_selected_article_id`, `_query`, `_unread_only` (filtro contextual, não persistido), `_status`, `_compact`, `_compact_view` (`feeds`/`articles`/`detail`) e `_palette`.
+- **Responsividade:** `COMPACT_BREAKPOINT = 900` px **lógicos**. `_logical_width()` divide `page.width` por `page.media.device_pixel_ratio` (fallback 1); `page.width is None` é tratado como desktop. O container raiz recebe `width` explícito em pixels lógicos. `_reader_width()` calcula a coluna de leitura entre 280 e 720 px lógicos. `page.on_resize` recalcula o modo compacto e sempre chama `_render()` para atualizar a largura explícita da raiz; se o modo não mudou, preserva a view compacta e a seleção; se entrou no compacto, volta para `feeds`.
+- **Controles persistentes:** busca, ações superiores (Atualizar e Configurações; no compacto, `IconButton` com tooltip), seção FONTES com contadores e remoção, lista de cartões com estrela e detalhe com ações (favorito, lido/não lido, abrir link), selo de modo na barra de status, checkbox "Somente não lidos" em Favoritos/fonte e botão "Adicionar fonte" preenchido. `_render()` reaplica a paleta, atualiza lista/detalhe e recria a árvore raiz.
+- **Favoritos:** a estrela no cartão e o botão no detalhe chamam `_on_toggle_starred`; o status exibe "Artigo adicionado aos favoritos."/"Artigo removido dos favoritos." e erros do backend viram status sem alterar o estado. O detalhe mostra "Favorito" quando aplicável.
+- **Tema:** `mount()` lê `theme_mode` de `app_settings`: `"light"` → claro; ausente ou inválido → escuro (padrão). O diálogo **Configurações → Aparência** alterna o tema, atualiza rótulo/ícone e `_on_toggle_theme` persiste `"dark"`/`"light"` e re-renderiza sem fechar o diálogo.
+- **Compacto:** fluxo `Feeds` → clique numa fonte ou visão abre `Artigos`; clique num artigo abre `Leitura`; botões "Voltar às fontes"/"Voltar aos artigos".
+- **Diálogo Adicionar fonte:** campo URL, botões Cancelar/Adicionar e envio por Enter; validação/erros do backend aparecem dentro do diálogo e o mantêm aberto.
+- **Diálogo Configurações:** seção Aparência (tema atual e botão alternar) e seção Servidor FreshRSS (URL/usuário/senha com `password=True`, texto de que a senha fica só em memória), botões **Usar modo local**, **Cancelar** e **Conectar**. Ao conectar: cria cliente pela fábrica, monta `FreshRssBackend`, chama `connect()`; em erro fecha o cliente pendente e mostra a mensagem no diálogo; em sucesso fecha o cliente anterior (se houver), salva apenas `server_url` e `server_username`, fecha o diálogo e atualiza. Ao voltar ao modo local: fecha o cliente, restaura o backend local, limpa seleção e recarrega. O estado do modo servidor não é restaurado automaticamente na abertura do app.
 - **Abrir link:** usa o callback `open_url` se fornecido (testes/embedding) ou `page.run_task(ft.UrlLauncher().launch_url, url)`.
 - **Persistência de senha:** nunca sai da memória; não há chave de senha no SQLite.
 
@@ -117,7 +119,8 @@ O contrato foi conferido na [documentação oficial do FreshRSS](https://freshrs
 - **IDs `str` e contrato único:** permitem testar a UI com qualquer backend e manter os dois modos intercambiáveis sem conversões.
 - **Cache do backend servidor:** a API é a fonte da verdade; `refresh()` substitui o cache completo a partir de `subscription/list` + `stream/contents/reading-list`. O estado de leitura e de favoritos é atualizado localmente só após sucesso da chamada remota.
 - **Favoritos locais e remotos:** no modo local a estrela é uma coluna booleana (`starred`) no SQLite; no modo servidor é a tag `user/-/state/com.google/starred` lida no parsing e alterada via `edit-tag`. Ambos usam o mesmo contrato `set_starred`/`starred_only`.
-- **Tema persistente:** a preferência claro/escuro fica em `app_settings` (`theme_mode`) e é restaurada no `mount()`; não envolve segredos nem sincronização remota.
+- **Tema persistente:** a preferência claro/escuro fica em `app_settings` (`theme_mode`), com escuro como padrão, e é restaurada no `mount()`; não envolve segredos nem sincronização remota.
+- **Layout em pixels lógicos:** medidas ficam em `ui_theme.py`; o Flet 1.1.5 pode reportar largura física, então a UI usa `device_pixel_ratio` para decidir entre três painéis e fluxo compacto (breakpoint 900).
 - **Senha só em memória:** requisito de segurança; a UI nunca persiste nem registra a senha.
 - **Fetcher conservador:** bloqueio de rede privada, redirects manuais e limites protegem contra SSRF e respostas abusivas no modo local.
 - **Sem host Flutter nos testes:** `RssApp` recebe uma página compatível e é testado chamando handlers reais e inspecionando propriedades visíveis dos controles.
@@ -125,7 +128,8 @@ O contrato foi conferido na [documentação oficial do FreshRSS](https://freshrs
 ## Limitações conhecidas
 
 - Sem atualização automática/periódica; sem OPML; sem edição de pastas/labels na UI; sem FTS5; sem leitura do conteúdo completo do artigo; sem reconexão automática ao modo servidor.
-- A UI não foi aberta em janela Flutter real neste ambiente; os SVGs do README são ilustrações autorais do layout com dados fictícios, não capturas de tela.
+- **Janela desktop real:** em 25/12/2026 a UI foi aberta em janela Flet 1.1.5 no Windows (1280×720; layout compacto redimensionado para 480×860) usando banco SQLite temporário de demonstração. As capturas reais ficam em `docs/assets/captura-desktop-escuro.png`, `captura-desktop-claro.png` e `captura-compacto-escuro.png`. Os SVGs `ui-desktop.svg`/`ui-mobile.svg` permanecem como ilustrações antigas, **não** são capturas reais nem representam o shell atual.
+- **Empacotamento:** `flet-desktop==1.1.5` foi instalado apenas no `.venv` para a validação da janela real e não está declarado no `pyproject.toml`; builds web e mobile não foram gerados nem validados.
 - Sem validação real de operações de escrita no FreshRSS (`quickadd`, `unsubscribe`, `edit-tag`, `mark-all-as-read`); a validação real de 24/12/2026 foi somente leitura (login, token, 23 assinaturas e artigos), e as escritas usam testes com mocks.
 - Sem builds mobile/web gerados.
 - O bloqueio de rede privada não cobre DNS rebinding (o hostname é re-resolvido pelo `httpx` ao conectar).

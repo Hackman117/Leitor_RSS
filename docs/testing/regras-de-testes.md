@@ -42,7 +42,7 @@ Não basta testar que o componente renderiza, que um botão existe ou que um han
 - **Persistência:** `tests/test_storage.py` com SQLite em diretório temporário (`tmp_path`): criação do zero (v3), migração v1→v3 e v2→v3 preservando dados/categorias/imagem/leitura, constraints, CRUD, favoritos, contadores, filtros e configurações.
 - **Rede:** `tests/test_fetcher.py` com `httpx.MockTransport` e resolver injetável: sucesso, streaming, limite de bytes, timeout, erros HTTP, redirects e bloqueio de hosts privados.
 - **Contrato do servidor:** `tests/test_freshrss_client.py` e `tests/test_freshrss_backend.py` com `MockTransport`/cliente falso: login, token, cada endpoint, tag `starred`, mapeamento de erros, parsing de itens, cache, adicionar/remover/marcar lido/favoritar/marcar tudo, filtros e preservação de estado em falha.
-- **UI/integração de tela:** `tests/test_app.py` com `FakePage`, `FakeFetcher`, `FakeServerClient` e `ClientFactory`: fluxos completos desktop e compacto, resize, busca/filtros (não lidos e favoritos combinados), adicionar/remover, refresh, lidos, favoritos (lista/detalhe/erro), servidor (sucesso, validação, autenticação, reconexão, troca para local), tema com persistência/restauração/valor inválido, abrir link e persistência sem senha.
+- **UI/integração de tela:** `tests/test_app.py` com `FakePage`, `FakeFetcher`, `FakeServerClient` e `ClientFactory`: fluxos completos desktop e compacto, barra superior com ações rotuladas/ícones, selo de modo na barra de status, sidebar/cartões/leitor, largura lógica/DPR e breakpoint 900, resize, busca/filtros, adicionar/remover, refresh, lidos, favoritos (cartão/detalhe/erro), servidor (Configurações, sucesso, validação, autenticação, reconexão, troca para local), tema escuro padrão com persistência/restauração/valor inválido, abrir link e persistência sem senha.
 - **Entrypoints:** `tests/test_entrypoints.py`: `run`, `python -m rss_reader`, `main(page)` e `build_default_storage` com `LEITOR_RSS_DB` e `~/.leitor_rss/rss.sqlite`.
 
 ## Política de cobertura
@@ -72,6 +72,29 @@ Não basta testar que o componente renderiza, que um botão existe ou que um han
 | 24/12/2026 | UI Flet responsiva (desktop 3 painéis e compacto), busca/filtro, ações de leitura, diálogo FreshRSS, tema, abrir link e entrypoints | `test_app.py` (13), `test_entrypoints.py` (4) | Red confirmado (`ModuleNotFoundError: rss_reader.app`) antes de `app.py`. Após implementação, 4 falhas de teste corrigidas (assinatura de botão em `has_text` → `find_button`; títulos com prefixo colidindo na busca "Item A"/"Item A2"; `quickadd_error` do fake não resetado; dupla execução no reload de `__main__`). Resultado: **182 testes, 100% (1068 statements, 306 branches, 0 faltando)**. |
 | 24/12/2026 | Validação real somente leitura do modo servidor (fora da suíte automatizada) | script temporário fora do repositório, removido após a execução; nenhuma credencial gravada | Túnel SSH local → `http://127.0.0.1:18080/api/greader.php`: `login_ok=True`, `token_ok=True`, **23 assinaturas**, **100 artigos** (limite padrão `max_items=100`), `refresh()` com 0 erros; diálogo **Servidor** do app conectou com `FreshRssClient` real, fechou o diálogo, mostrou selo de servidor e status de atualização; senha ausente dos bytes do SQLite. Nenhuma escrita foi feita no servidor remoto. |
 | 24/12/2026 | Favoritos (estrelas) nos modos local/FreshRSS, filtro "Somente favoritos", migração SQLite v3 e persistência do tema entre sessões | `test_models.py`, `test_storage.py`, `test_local_backend.py`, `test_freshrss_client.py`, `test_freshrss_backend.py`, `test_app.py`, `test_entrypoints.py` | Red confirmado com 25 falhas esperadas (campo `starred`, schema ainda v2, `set_starred`/`edit_starred`, checkbox e `theme_mode` ausentes); após implementação, foco e suíte completa verdes. Resultado: **187 testes, 100% (1115 statements, 316 branches, 0 faltando)**. SVGs ilustrativos `ui-desktop.svg`/`ui-mobile.svg` validados como XML e renderizados em Chrome headless; dados fictícios. |
+| 25/12/2026 | Redesenho da interface (shell escuro, topbar com ações rotuladas, selo na barra de status, sidebar com `FilledButton`/FONTES, cartões e leitor), tema escuro padrão, largura lógica/DPR e breakpoint 900 | `test_app.py` (21) e demais suítes | Red confirmado com 7 falhas de UI esperadas antes do ajuste visual; 21 testes de UI e suíte completa verdes. Resultado: **191 testes, 100% (1257 statements, 334 branches, 0 faltando)**. Capturas reais da janela Flet 1.1.5 no Windows (tema escuro, tema claro e compacto 480×860) salvas em `docs/assets/` com banco demo temporário; SVGs antigos declarados como ilustrações antigas. |
+
+## Matriz de cobertura — 25/12/2026
+
+Comando: `uv run pytest` (gate padrão).
+
+| Arquivo | Statements | Branches | Faltando | Cobertura |
+|---|---:|---:|---:|---:|
+| `src/rss_reader/__init__.py` | 1 | 0 | 0 | 100% |
+| `src/rss_reader/__main__.py` | 2 | 0 | 0 | 100% |
+| `src/rss_reader/app.py` | 433 | 70 | 0 | 100% |
+| `src/rss_reader/errors.py` | 8 | 0 | 0 | 100% |
+| `src/rss_reader/fetcher.py` | 87 | 22 | 0 | 100% |
+| `src/rss_reader/freshrss_backend.py` | 87 | 24 | 0 | 100% |
+| `src/rss_reader/freshrss_client.py` | 238 | 110 | 0 | 100% |
+| `src/rss_reader/local_backend.py` | 85 | 24 | 0 | 100% |
+| `src/rss_reader/models.py` | 127 | 42 | 0 | 100% |
+| `src/rss_reader/parser.py` | 43 | 24 | 0 | 100% |
+| `src/rss_reader/storage.py` | 120 | 18 | 0 | 100% |
+| `src/rss_reader/ui_theme.py` | 26 | 0 | 0 | 100% |
+| **Total** | **1257** | **334** | **0** | **100%** |
+
+Suíte completa: **191 testes passando**, exit code 0.
 
 ## Matriz de cobertura — 24/12/2026
 
