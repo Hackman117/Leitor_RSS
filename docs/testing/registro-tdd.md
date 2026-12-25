@@ -101,11 +101,31 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 - Janela real Flet 1.1.5 validada no Windows em 25/12/2026 com banco SQLite temporário de demonstração (3 fontes, 7 artigos, sem credenciais): capturas reais em tema escuro (1280×720), tema claro (1280×720) e layout compacto (480×860) em `docs/assets/captura-desktop-escuro.png`, `captura-desktop-claro.png` e `captura-compacto-escuro.png`.
 - Os SVGs antigos `ui-desktop.svg`/`ui-mobile.svg` permanecem no repositório como ilustrações antigas, explicitamente identificadas no README como não sendo capturas reais.
 
+## Ciclo 5 — Fontes sugeridas (catálogo opt-in)
+
+### Red
+
+- Critério de aceite observável: botão *Descobrir fontes* na sidebar abre o diálogo *Fontes sugeridas* com 19 fontes (categoria, título, descrição, URL e ação *Adicionar*); abrir não chama o backend nem a rede; clicar em *Adicionar* chama `backend.add_feed` com a URL correta, atualiza status/sidebar/contadores e troca a ação para *Já adicionada*; fontes já cadastradas aparecem como *Já adicionada*; erros de rede e duplicidade ficam visíveis no diálogo; *Fechar* descarta sem assinar.
+- Primeiro foram escritos `tests/test_suggestions.py` (2 testes do catálogo) e 6 testes em `tests/test_app.py`; a execução inicial falhou por `ModuleNotFoundError: rss_reader.suggestions` (módulo novo ausente).
+- Depois de criar apenas o catálogo estático, `tests/test_suggestions.py` ficou verde e os 6 testes de UI falharam pelo motivo esperado: `botão 'Descobrir fontes': encontrados 0`.
+
+### Green
+
+- Criado `src/rss_reader/suggestions.py` com `SuggestedFeed` (frozen dataclass) e `SUGGESTED_FEEDS` (19 fontes em 14 categorias), sem dependências externas, rede ou persistência.
+- `src/rss_reader/app.py` ganhou o botão contornado *Descobrir fontes* na sidebar e o diálogo *Fontes sugeridas*: lista rolável, estado *Já adicionada* desabilitado derivado de `backend.list_feeds()`, adição somente no clique via `backend.add_feed(suggestion.url)` (funciona com `LocalBackend` e `FreshRssBackend`), mensagens de sucesso/erro no diálogo e reconstrução da lista após sucesso ou falha. O schema SQLite permaneceu v3, sem migração nem configuração nova.
+
+### Verificação
+
+- Suíte completa: **199 testes passando** (27 de UI + 2 do catálogo), **100% de cobertura — 1301 statements, 338 branches, 0 faltando**.
+- Diálogo *Fontes sugeridas* aberto em janela real Flet 1.1.5 no Windows (1280×720, tema escuro) por launcher temporário fora do repositório com banco demo temporário; captura real salva em `docs/assets/captura-fontes-sugeridas.png`.
+- As URLs do catálogo não foram reverificadas por HTTP neste ciclo; a validação em modo servidor usa `FakeServerClient.quickadd` (incluindo erro), sem escrita em FreshRSS real.
+
 ## O que os testes de UI cobrem
 
 - **Desktop:** título da página, tema escuro padrão, selo "Modo local (sem servidor)" na barra de status, status "Pronto.", topbar sem o selo, `TextButton` "Atualizar"/"Configurações", `FilledButton` "Adicionar fonte", seção "FONTES", três painéis, estado vazio, contadores e ausência de botões de voltar.
 - **Largura e responsividade:** largura física convertida por DPR, `width` explícito da raiz, leitor limitado a 720 px, `page.width=None` tratado como desktop, breakpoint 900 px lógicos, redimensionamento preservando ou alternando o layout.
 - **Adicionar fonte:** URL inválida mantém o valor digitado e mostra erro; sucesso limpa o campo, cria a fonte, mostra status, contador e artigo; duplicata e erro de rede exibem mensagem.
+- **Fontes sugeridas:** catálogo válido/normalizado (19 fontes, 14 categorias, títulos e URLs únicos, descrições preenchidas); diálogo lista todos os cartões sem chamar rede/backend antes do clique; *Adicionar* chama o backend com a URL exata, atualiza status/sidebar/contadores, marca *Já adicionada* e mantém as demais disponíveis; fonte pré-cadastrada aparece como *Já adicionada*; erro de rede e duplicidade aparecem no diálogo e a lista é reconstruída; *Fechar* descarta sem assinar; funciona no compacto e no modo servidor via `quickadd`, incluindo erro remoto.
 - **Seleção e detalhe:** clicar em fonte filtra artigos e marca seleção; clicar em artigo mostra título, fonte/data, temas, resumo, imagem HTTPS, botões de lido e abrir link; alternar lido/não lido atualiza status, subtítulos e contadores; artigo sem extras mostra "Sem temas"/"Sem resumo." e esconde link/imagem.
 - **Busca e filtros:** busca sem acentos em título/resumo/fonte/temas; "Somente não lidos" contextual em Favoritos e fonte; visão Favoritos; estado vazio.
 - **Favoritos:** estrela na lista e no detalhe alternam favorito, atualizam status, ícones, tooltip, texto "Favorito" e filtro; erro do servidor mantém estado e mostra mensagem; backend servidor recebe `edit_starred`.
@@ -120,7 +140,8 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 
 ## Limitações da validação
 
-- A validação automatizada da UI continua sendo pela árvore Flet com `FakePage` (sem host Flutter), porque `flet.testing` exige Flutter indisponível neste ambiente. Em 25/12/2026 a janela real Flet 1.1.5 foi aberta manualmente no Windows (1280×720 e 480×860 no compacto) e capturada; isso valida renderização desktop, não builds web/mobile nem jornada E2E automatizada na janela. Os SVGs antigos do README são ilustrações antigas com dados fictícios e não capturas reais.
+- A validação automatizada da UI continua sendo pela árvore Flet com `FakePage` (sem host Flutter), porque `flet.testing` exige Flutter indisponível neste ambiente. Em 25/12/2026 a janela real Flet 1.1.5 foi aberta manualmente no Windows (1280×720 e 480×860 no compacto) e capturada, incluindo o diálogo *Fontes sugeridas* pelo launcher temporário; isso valida renderização desktop, não builds web/mobile nem jornada E2E automatizada na janela. Os SVGs antigos do README são ilustrações antigas com dados fictícios e não capturas reais.
+- O catálogo de fontes sugeridas é estático e suas URLs não foram reverificadas por HTTP neste ciclo; a adição/erro no modo servidor foi validada apenas com `FakeServerClient`, sem escrita real no FreshRSS.
 - `flet-desktop==1.1.5` foi instalado só no `.venv` via `uv pip install` (não está no `pyproject.toml`); um `uv sync` pode removê-lo.
 
 ## Validação real somente leitura — 24/12/2026

@@ -46,7 +46,7 @@ uv run pytest tests/test_app.py --no-cov   # foco rápido durante o ciclo TDD
 
 ## Estrutura
 
-- `src/rss_reader/`: código de produção (12 arquivos, `app.py` concentra a UI e `ui_theme.py` os tokens/paletas; `freshrss_client.py`/`freshrss_backend.py` são o modo servidor).
+- `src/rss_reader/`: código de produção (13 arquivos, `app.py` concentra a UI, `ui_theme.py` os tokens/paletas e `suggestions.py` o catálogo opt-in de fontes sugeridas; `freshrss_client.py`/`freshrss_backend.py` são o modo servidor).
 - `tests/`: testes pytest; `conftest.py` traz fixtures de XML RSS/Atom.
 - `docs/`: ADR, regras de testes, registro TDD e arquitetura.
 - `pyproject.toml`: dependências, script `leitor-rss` e configuração do gate de cobertura.
