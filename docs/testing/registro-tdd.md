@@ -1,6 +1,6 @@
 # Registro TDD — Leitor RSS
 
-Histórico dos ciclos Red → Green → Refactor seguidos no desenvolvimento. Ciclos 1–3 em 24/12/2026; ciclo 4 em 25/12/2026.
+Histórico dos ciclos Red → Green → Refactor seguidos no desenvolvimento. Ciclos 1–3 em 24/12/2026; ciclos 4–7 em 25/12/2026; ciclo 8 em 26/12/2026.
 
 ## Preparação
 
@@ -165,6 +165,27 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 - Foco: os três testes novos e os testes de agrupamento/recolhimento da sidebar verdes; `tests/test_app.py` completo com 34 testes verde rapidamente.
 - Suíte completa: **209 testes passando**, **100% de cobertura - 1390 statements, 362 branches, 0 faltando**, sem `pragma: no cover` nem redução de thresholds.
 
+## Ciclo 8 - Importação e exportação OPML 2.0
+
+### Red
+
+- Critérios de aceite observáveis:
+  - `export_opml(feeds)` gera OPML 2.0 em UTF-8, agrupa fontes por `categorize_feed` (`Outras fontes` por último), escapa títulos/URLs, inclui `htmlUrl` só quando `safe_link` aceita e faz roundtrip por `parse_opml`;
+  - `parse_opml(data)` aceita OPML 1.0/2.0 com tags/atributos case-insensitive, namespaces e outlines aninhados, ignora pastas sem `xmlUrl`, normaliza/deduplica URLs em ordem e rejeita arquivo acima de `OPML_MAX_BYTES`, `<!DOCTYPE`/`<!ENTITY`, XML malformado, raiz sem `opml`, ausência de `body` e `xmlUrl` inválido com `ValidationError` em pt-BR;
+  - Configurações → Fontes (OPML) tem campo `Arquivo OPML` (padrão `~/leitor_rss.opml`, aceita `~`), *Importar OPML* e *Exportar OPML* com feedback no diálogo e status global; exportar grava as fontes do backend ativo; importar chama `add_feed` por fonte, soma sucessos, relata erros por URL e mantém o diálogo aberto; caminho vazio/ilegível/gravação inválida têm mensagens próprias; funciona com backend local e servidor (`quickadd`).
+- Escritos primeiro `tests/test_opml.py` (7 testes) e 4 testes em `tests/test_app.py`. A execução falhou por `ModuleNotFoundError: No module named 'rss_reader.opml'` e a UI falhou com `AssertionError: campo 'Arquivo OPML': encontrados 0` (Red real pela ausência das funcionalidades).
+
+### Green
+
+- Criado `src/rss_reader/opml.py` usando apenas `xml.etree.ElementTree` da stdlib: `OpmlEntry`, `OPML_MAX_BYTES`, `export_opml`, `parse_opml` e `format_opml_export_message`/`format_opml_import_message`.
+- `src/rss_reader/app.py`: diálogo Configurações com `Container(480×280)` e coluna rolável; seção Fontes (OPML) entre Aparência e Servidor FreshRSS, handlers `opml_path`, `export_opml_file` e `import_opml_file` com validação de caminho, leitura/escrita, backend ativo, erros por fonte, feedback colorido no diálogo e status global. A altura foi ajustada de 560 para 280 após a validação em janela real (1280×720 físicos, DPR 1,25), para que a barra de ações (Usar modo local/Cancelar/Conectar) fique visível dentro da janela; o restante do conteúdo rola no diálogo.
+- Nenhuma dependência, migração SQLite ou configuração persistida foi adicionada.
+
+### Verificação
+
+- Foco verde nos 7 testes de OPML e nos 4 testes de UI de OPML; suíte completa: **220 testes passando** (38 de UI, 7 de OPML), **100% de cobertura — 1542 statements, 410 branches, 0 faltando**, sem `pragma: no cover` nem redução de thresholds.
+- Janela real Flet 1.1.5 reaberta no Windows em 26/12/2026 (1280×720 físicos) com launcher temporário fora do repositório e cópia temporária do SQLite local: o diálogo **Configurações** exibiu Aparência, Fontes (OPML) com campo `Arquivo OPML` preenchido (`C:\Users\luizf\leitor_rss.opml`), botões *Importar OPML*/*Exportar OPML* e a barra de ações visível; nenhum dado do banco real do usuário foi alterado e nenhuma credencial foi exibida.
+
 ## O que os testes de UI cobrem
 
 - **Desktop:** título da página, tema escuro padrão, selo "Modo local (sem servidor)" na barra de status, status "Pronto.", topbar sem o selo, `TextButton` "Atualizar"/"Configurações", `FilledButton` "Adicionar fonte", seção "FONTES", três painéis, estado vazio, contadores e ausência de botões de voltar.
@@ -172,6 +193,7 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 - **Adicionar fonte:** URL inválida mantém o valor digitado e mostra erro; sucesso limpa o campo, cria a fonte, mostra status, contador e artigo; duplicata e erro de rede exibem mensagem.
 - **Fontes sugeridas:** catálogo válido/normalizado (260 fontes, 26 temas, 10 por tema, títulos/URLs únicos, hosts distintos por tema, descrições preenchidas); diálogo lista todos os cartões agrupados por tema sem chamar rede/backend antes do clique; *Adicionar* chama o backend com a URL exata, atualiza status/sidebar/contadores, marca *Já adicionada* e mantém as demais disponíveis; fonte pré-cadastrada aparece como *Já adicionada*; erro de rede e duplicidade aparecem no diálogo e a lista é reconstruída; *Fechar* descarta sem assinar; funciona no compacto e no modo servidor via `quickadd`, incluindo erro remoto.
 - **Agrupamento da sidebar:** fontes do catálogo e externas são agrupadas automaticamente por tema via URL normalizada/palavras-chave/fallback; cabeçalhos aparecem uma vez, ordenados com `Outras fontes` ao final, e o clique recolhe/expande o grupo alternando a seta e ocultando ou exibindo os feeds. O cabeçalho mostra o total de não lidos do tema (`count:category:<Tema>`), o estado recolhido é persistido em `collapsed_categories` e restaurado em nova sessão, valores inválidos são ignorados e *Recolher tudo*/*Expandir tudo* alterna todos os temas (persistindo e alternando o rótulo), sem aparecer quando não há fontes.
+- **OPML:** exportação pela UI grava arquivo que faz roundtrip por `parse_opml`, valida caminho vazio e pasta inexistente/sem permissão, mantém diálogo aberto e mostra status no diálogo e na barra; importação adiciona fontes válidas em ordem, deduplica URLs, relata falhas parciais/`RssError` com cor de perigo, lê OPML vazio como mensagem neutra, rejeita malformado/ilegível/caminho vazio e recarrega sidebar/status; no modo servidor exporta `list_subscriptions` e importa via `quickadd` com `FakeServerClient`.
 - **Seleção e detalhe:** clicar em fonte filtra artigos e marca seleção; clicar em artigo mostra título, fonte/data, temas, resumo, imagem HTTPS, botões de lido e abrir link; alternar lido/não lido atualiza status, subtítulos e contadores; artigo sem extras mostra "Sem temas"/"Sem resumo." e esconde link/imagem.
 - **Busca e filtros:** busca sem acentos em título/resumo/fonte/temas; "Somente não lidos" contextual em Favoritos e fonte; visão Favoritos; estado vazio.
 - **Favoritos:** estrela na lista e no detalhe alternam favorito, atualizam status, ícones, tooltip, texto "Favorito" e filtro; erro do servidor mantém estado e mostra mensagem; backend servidor recebe `edit_starred`.
@@ -188,6 +210,7 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 
 - A validação automatizada da UI continua sendo pela árvore Flet com `FakePage` (sem host Flutter), porque `flet.testing` exige Flutter indisponível neste ambiente. Em 25/12/2026 a janela real Flet 1.1.5 foi aberta manualmente no Windows (1280×720 e 480×860 no compacto) e capturada, incluindo o diálogo *Fontes sugeridas* pelo launcher temporário; isso valida renderização desktop, não builds web/mobile nem jornada E2E automatizada na janela. Os SVGs antigos do README são ilustrações antigas com dados fictícios e não capturas reais.
 - O catálogo de fontes sugeridas é estático (260 fontes em 26 temas) e suas URLs não foram reverificadas por HTTP na suíte; a validação HTTP pontual de 25/12/2026 cobriu os feeds novos, mas feeds legados mantidos para compatibilidade (Yahoo Finance, Hoje no Mundo Militar) não responderam. O agrupamento da sidebar não tem pastas manuais editáveis nem renomeação; o estado recolhido por tema é persistido apenas como preferência local em `app_settings` (`collapsed_categories`) e restaurado em nova sessão. A adição/erro no modo servidor foi validada apenas com `FakeServerClient`, sem escrita real no FreshRSS.
+- **OPML:** a importação no modo servidor (`quickadd`) e a exportação via `list_subscriptions` usam apenas `FakeServerClient`/`MockTransport`; não houve escrita real em FreshRSS. A importação é sequencial, refaz o fetch de cada feed (sem preservar pastas/títulos do arquivo) e o campo de caminho é textual, sem seletor nativo de arquivos.
 - `flet-desktop==1.1.5` foi instalado só no `.venv` via `uv pip install` (não está no `pyproject.toml`); um `uv sync` pode removê-lo.
 
 ## Validação real somente leitura — 24/12/2026

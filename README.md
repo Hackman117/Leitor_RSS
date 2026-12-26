@@ -24,7 +24,7 @@ Leitor RSS/Atom **local-first** para desktop e mobile, feito em Python 3.13 com 
 ![Flet](https://img.shields.io/badge/Flet-1.1.5-02569b?style=flat-square)
 ![SQLite](https://img.shields.io/badge/SQLite-local-003b57?style=flat-square)
 ![FreshRSS](https://img.shields.io/badge/FreshRSS-API%20Google%20Reader-f97316?style=flat-square)
-![testes](https://img.shields.io/badge/testes-209%20passando-34d399?style=flat-square)
+![testes](https://img.shields.io/badge/testes-220%20passando-34d399?style=flat-square)
 ![cobertura](https://img.shields.io/badge/cobertura-100%25-22d3ee?style=flat-square)
 
 </div>
@@ -38,9 +38,10 @@ Leitor RSS/Atom **local-first** para desktop e mobile, feito em Python 3.13 com 
 | **Leitura local** | Feeds RSS 2.0/Atom assinados por URL, baixados via HTTP e guardados em SQLite no seu disco |
 | **Servidor opcional** | Integração com FreshRSS pela API Google Reader compatível; a senha de API fica só em memória |
 | **Organização** | Fontes com contador de não lidos, visões *Todas as notícias*, *Não lidos* e *Favoritos*, busca e filtros |
+| **Portabilidade** | Importação e exportação OPML 2.0 das assinaturas em Configurações → Fontes (OPML) |
 | **Leitura** | Lista central de cartões + painel de leitura com favorito, lido/não lido, abrir link, temas, imagem e resumo |
 | **Interface** | Shell escuro por padrão, tema claro opcional persistido, três painéis no desktop e fluxo empilhado no compacto |
-| **Qualidade** | 209 testes, gate de cobertura de 100% em statements, branches, functions e lines |
+| **Qualidade** | 220 testes, gate de cobertura de 100% em statements, branches, functions e lines |
 
 ---
 
@@ -63,6 +64,8 @@ Leitor RSS/Atom **local-first** para desktop e mobile, feito em Python 3.13 com 
 - [Como funciona](#-como-funciona)
   - [Modo local](#-modo-local)
   - [Modo servidor](#-modo-servidor)
+  - [Fontes sugeridas (catálogo opt-in)](#-fontes-sugeridas-cat%C3%A1logo-opt-in)
+  - [Importação e exportação OPML](#-importa%C3%A7%C3%A3o-e-exporta%C3%A7%C3%A3o-opml)
   - [Persistência e migrações](#-persist%C3%AAncia-e-migra%C3%A7%C3%B5es)
   - [Segurança e limites](#-seguran%C3%A7a-e-limites)
 - [Testes e qualidade](#-testes-e-qualidade)
@@ -99,6 +102,7 @@ O que o app **é hoje**, com limites reais:
 | Módulo | O que faz |
 |---|---|
 | **Adicionar fonte** | Valida a URL, baixa o feed, faz parsing com `feedparser`, cria a fonte e importa os artigos; erros aparecem em pt-BR no próprio diálogo |
+| **OPML** | Importa e exporta assinaturas em OPML 2.0 em Configurações → Fontes (OPML); a exportação agrupa por tema e a importação adiciona as URLs pelo backend ativo, informando adicionadas e falhas |
 | **Fontes sugeridas** | Botão *Descobrir fontes* abre um catálogo local opt-in (260 fontes em 26 temas, 10 por tema), agrupado por tema; cada cartão mostra categoria, título, descrição e URL, e só assina a fonte após clicar em *Adicionar*; fontes já cadastradas aparecem como *Já adicionada* e erros ficam no diálogo |
 | **Todas as notícias** | Mostra todos os artigos carregados, com contador total de não lidos |
 | **Não lidos** | Filtra apenas artigos não lidos e mostra o total de não lidos |
@@ -116,7 +120,7 @@ O que o app **é hoje**, com limites reais:
 | **Download seguro** | Bloqueia hosts privados/loopback/reservados, revalida redirecionamentos (máximo 3), timeout de 10 s, limite de 4 MiB e recusa tipos binários |
 | **Privacidade da senha** | A senha de API do FreshRSS é usada apenas em memória e nunca é gravada em SQLite, logs, testes ou documentação |
 
-Recursos que **não** existem hoje: tradução de artigos, "Ler depois", pastas temáticas manuais/editáveis, leitura do texto completo fora do feed, atualização automática em segundo plano, importação/exportação OPML e extensão de navegador.
+Recursos que **não** existem hoje: tradução de artigos, "Ler depois", pastas temáticas manuais/editáveis, leitura do texto completo fora do feed, atualização automática em segundo plano e extensão de navegador.
 
 ---
 
@@ -148,7 +152,7 @@ As imagens abaixo são **capturas reais** da janela Flet 1.1.5 no Windows, feita
 - **Marca Leitor RSS:** ícone de feed em laranja e o nome do app.
 - **Busca:** campo preenchido com o texto *Pesquisar artigos, fontes e assuntos...*; digitar filtra a lista em tempo real.
 - **Atualizar:** no desktop aparece como botão rotulado com ícone de atualização; no compacto vira um botão de ícone com tooltip *Atualizar*.
-- **Configurações:** no desktop aparece como botão rotulado; no compacto vira um botão de ícone com tooltip *Configurações*. Abre o diálogo com Aparência e Servidor FreshRSS.
+- **Configurações:** no desktop aparece como botão rotulado; no compacto vira um botão de ícone com tooltip *Configurações*. Abre o diálogo rolável com Aparência, Fontes (OPML) e Servidor FreshRSS.
 
 ### Barra de status
 
@@ -206,6 +210,7 @@ Ao redimensionar de volta para largura desktop, o app volta aos três painéis p
 - **Fontes sugeridas:** explicação do caráter opt-in, lista rolável com categoria, título, descrição, URL e botão *Adicionar* em cada fonte. Clicar em *Adicionar* chama `add_feed` no backend ativo (local ou FreshRSS); a fonte adicionada vira *Já adicionada* (botão desabilitado), os dados da tela são recarregados e o status é atualizado. Erros de rede, validação ou duplicidade aparecem no próprio diálogo. O botão *Fechar* descarta o diálogo sem assinar nada.
 - **Configurações:**
   - **Aparência:** mostra o tema atual e alterna entre *Usar tema claro* e *Usar tema escuro*;
+  - **Fontes (OPML):** campo *Arquivo OPML* (padrão `~/leitor_rss.opml`, aceita `~`), botões *Importar OPML* e *Exportar OPML* e mensagem de resultado no próprio diálogo. A exportação grava as fontes do backend ativo agrupadas por tema; a importação adiciona as URLs válidas pelo backend ativo e informa quantas entraram e quais falharam;
   - **Servidor FreshRSS:** campos *URL do servidor*, *Usuário* e *Senha de API* (oculta), texto explicando que a senha só fica em memória, e botões *Usar modo local*, *Cancelar* e *Conectar*;
   - ao reabrir, URL e usuário salvos são preenchidos, mas a senha volta vazia.
 
@@ -240,6 +245,7 @@ flowchart TD
 | **Triagem rápida** | Quero limpar a fila | *Todas as notícias* → ler/marcar lidos → *Marcar tudo como lido* | Contadores de não lidos zerados na visão |
 | **Rever favoritos** | Quero reler o que guardei | *Favoritos* → marcar *Somente não lidos* se quiser | Lista apenas dos favoritos, com filtro opcional |
 | **Acompanhar uma fonte** | Quero focar em um veículo | Clicar na fonte na barra lateral | Artigos só daquela fonte, com opção *Somente não lidos* |
+| **Migrar ou guardar assinaturas** | Vim de outro leitor ou quero um backup | *Configurações* → *Fontes (OPML)* → informar o arquivo → *Importar OPML* ou *Exportar OPML* | Exportação grava OPML 2.0 agrupado por tema; importação adiciona as URLs válidas pelo backend ativo e relata falhas |
 | **Trocar o tema** | Prefiro interface clara ou escura | *Configurações* → *Aparência* → alternar tema | Tema aplicado e salvo em `app_settings` |
 | **Usar FreshRSS** | Já tenho um servidor FreshRSS | *Configurações* → preencher URL/usuário/senha → *Conectar* | Assinaturas e artigos do servidor aparecem no app; senha fica só em memória |
 | **Voltar ao local** | Quero ler offline de novo | *Configurações* → *Usar modo local* | Cliente do servidor é fechado e o banco local volta a ser usado |
@@ -287,6 +293,7 @@ Sem `LEITOR_RSS_DB`, o banco fica em `~/.leitor_rss/rss.sqlite`.
 4. Navegue por **Todas as notícias**, **Não lidos**, **Favoritos** ou por uma fonte; clique em um cartão para ler no painel direito.
 5. Use a busca, o checkbox **Somente não lidos** (em Favoritos/fonte), a estrela, as ações de leitura e **Marcar tudo como lido**.
 6. **Atualizar** busca novamente todas as fontes e informa quantos artigos novos entraram, além de eventuais erros por fonte.
+7. Em **Configurações → Fontes (OPML)** é possível exportar as assinaturas para um arquivo `.opml` ou importar um OPML de outro leitor; a importação baixa cada feed válido e informa o resultado por fonte.
 
 ### Modo servidor FreshRSS
 
@@ -303,7 +310,7 @@ Regras do modo servidor:
 
 - A URL precisa ser **HTTPS**; `http://` só é aceito em `localhost`, `127.0.0.1` e `::1`.
 - Apenas `server_url` (canonical `.../api/greader.php`) e `server_username` são persistidos em `app_settings`; a senha nunca é salva.
-- Adicionar uma fonte usa `subscription/quickadd` e exige que ela apareça na lista de assinaturas; remover usa `subscription/edit` (`ac=unsubscribe`); marcar/desmarcar usa `edit-tag` com a tag `.../read`; favoritar usa `edit-tag` com a tag `.../starred`; marcar tudo como lido usa `mark-all-as-read` com timestamp em nanossegundos.
+- Adicionar uma fonte usa `subscription/quickadd` e exige que ela apareça na lista de assinaturas; remover usa `subscription/edit` (`ac=unsubscribe`); marcar/desmarcar usa `edit-tag` com a tag `.../read`; favoritar usa `edit-tag` com a tag `.../starred`; marcar tudo como lido usa `mark-all-as-read` com timestamp em nanossegundos. A importação de OPML no modo servidor chama o mesmo `add_feed` (`quickadd`) para cada URL do arquivo.
 - O servidor não é reconectado automaticamente ao abrir o app: URL e usuário são preenchidos no diálogo, mas a senha precisa ser digitada novamente.
 
 ### Desktop, web e mobile
@@ -336,6 +343,16 @@ O catálogo fica em `src/rss_reader/suggestions.py` (`SuggestedFeed` + `SUGGESTE
 
 A mesma `suggestions.py` expõe `categorize_feed(title, url)` para agrupar as fontes assinadas na barra lateral: primeiro procura a URL normalizada no catálogo; se não houver, classifica por palavras-chave sem acento em título + URL; por fim usa `Outras fontes`. As fontes novas do catálogo foram verificadas por HTTP + `feedparser` em 25/12/2026 (status 200 e pelo menos uma entrada) durante a curadoria; alguns feeds legados mantidos para compatibilidade com assinaturas existentes não responderam (por exemplo, Yahoo Finance e Hoje no Mundo Militar). Não há revalidação automática de disponibilidade.
 
+### 📦 Importação e exportação OPML
+
+O módulo `src/rss_reader/opml.py` usa apenas `xml.etree.ElementTree` da stdlib, sem dependência nova, migração SQLite ou configuração persistida:
+
+- `export_opml(feeds)` gera um documento OPML 2.0 com cabeçalho UTF-8, título `Leitor RSS` e uma pasta por tema retornado por `categorize_feed` (`Outras fontes` por último). Cada fonte vira um `outline` com `type="rss"`, `text`, `title` e `xmlUrl`; `htmlUrl` só é incluído quando `safe_link(site_url)` aceita a URL. Títulos e URLs são escapados pelo ElementTree.
+- `parse_opml(data)` lê OPML 1.0/2.0 com tags e atributos sem diferenciar maiúsculas/minúsculas, namespaces e outlines aninhados. Outlines sem `xmlUrl` (pastas) são ignorados; URLs válidas passam por `normalize_feed_url` e são deduplicadas preservando a ordem; o título usa `title`, depois `text`, depois a própria URL.
+- Limites e segurança: arquivo acima de `OPML_MAX_BYTES` (1.000.000 bytes), XML malformado, `<!DOCTYPE`/`<!ENTITY`, raiz sem `opml`, ausência de `body` ou `xmlUrl` inválido viram `ValidationError` com mensagem em pt-BR. Não há resolução de entidades externas.
+- Na UI, **Configurações → Fontes (OPML)** tem o campo *Arquivo OPML* (padrão `~/leitor_rss.opml`, aceita `~`), os botões *Importar OPML* e *Exportar OPML* e o feedback no próprio diálogo. A exportação lista as fontes do backend ativo (`LocalBackend` ou `FreshRssBackend`) e grava o arquivo em UTF-8; a importação chama `backend.add_feed(url)` para cada fonte na ordem do arquivo (no modo servidor isso usa `quickadd`), soma os sucessos e relata falhas `RssError` por URL. O diálogo permanece aberto e a lista/sidebar são recarregadas ao final.
+- Limitações: a importação é sequencial e faz uma requisição por fonte; títulos e pastas do OPML não são preservados (o `add_feed` refaz o fetch e o título vem do feed); o campo de caminho é textual, sem seletor nativo de arquivos; o `quickadd` do modo servidor não foi validado contra um FreshRSS real.
+
 ### 💾 Persistência e migrações
 
 - Caminho padrão: `~/.leitor_rss/rss.sqlite` (ou `LEITOR_RSS_DB`).
@@ -357,6 +374,7 @@ A mesma `suggestions.py` expõe `categorize_feed(title, url)` para agrupar as fo
 | Conteúdo do feed | `feedparser` com validação de versão; títulos/resumos normalizados e limitados. |
 | Links e imagens | Links de artigos/fontes só em `http(s)` sem credenciais; imagens só em `https`. |
 | Senha do FreshRSS | Mantida apenas em memória; nunca persistida nem incluída em mensagens de erro; testes verificam que os bytes do SQLite não contêm a senha. |
+| Arquivo OPML | Limite de 1.000.000 bytes, recusa `<!DOCTYPE`/`<!ENTITY`, XML malformado, raiz sem `opml`/`body` e `xmlUrl` inválido; só URLs `http(s)` normalizadas entram no backend. |
 | Erros | Falhas de rede, HTTP, autenticação, validação e servidor têm mensagens próprias em pt-BR; redirecionamentos inesperados no servidor são recusados; `3xx` não é seguido automaticamente no cliente FreshRSS. |
 
 Limitações conhecidas:
@@ -366,6 +384,7 @@ Limitações conhecidas:
 - Não há refresh automático em segundo plano; a atualização é manual.
 - O catálogo de fontes sugeridas é estático (260 fontes em `suggestions.py`), não é atualizado por telemetria/curadoria remota e suas URLs não são revalidadas automaticamente.
 - O agrupamento da barra lateral é automático e apenas visual (por tema): não há pastas manuais editáveis nem renomeação; o estado recolhido/expandido é apenas uma preferência local de interface persistida em `app_settings` (`collapsed_categories`).
+- A importação de OPML é sequencial, faz uma busca HTTP por fonte e descarta pastas e títulos do arquivo (o título é o do feed); o campo de caminho não abre seletor nativo de arquivos; a importação no modo servidor (`quickadd`) só foi testada com cliente falso/MockTransport.
 - A data dos artigos é formatada em UTC no padrão `dd/mm/aaaa hh:mm UTC`.
 
 ---
@@ -376,11 +395,11 @@ Limitações conhecidas:
 uv run pytest
 ```
 
-O `pyproject.toml` configura `pytest-cov` com branch coverage e **falha abaixo de 100%**. Resultado mais recente (25/12/2026):
+O `pyproject.toml` configura `pytest-cov` com branch coverage e **falha abaixo de 100%**. Resultado mais recente (26/12/2026):
 
-- **209 testes passando**, incluindo **34 testes de UI**;
-- **100% statements (1390/1390), branches (362/362), functions e lines** em todos os módulos de `src/rss_reader`, sem exclusões nem `pragma: no cover`;
-- testes de UI exercitam cliques/submissões nos handlers reais e verificam o efeito visível na árvore Flet: layout desktop e compacto, largura lógica/DPR, tema persistente, busca, filtros, favoritos, leitura, fontes sugeridas, agrupamento automático/recolhimento persistido da sidebar com não lidos por tema e *Recolher tudo*/*Expandir tudo*, diálogos, erros e limites.
+- **220 testes passando**, incluindo **38 testes de UI** e **7 testes unitários de OPML**;
+- **100% statements (1542/1542), branches (410/410), functions e lines** em todos os módulos de `src/rss_reader`, sem exclusões nem `pragma: no cover`;
+- testes de UI exercitam cliques/submissões nos handlers reais e verificam o efeito visível na árvore Flet: layout desktop e compacto, largura lógica/DPR, tema persistente, busca, filtros, favoritos, leitura, fontes sugeridas, agrupamento automático/recolhimento persistido da sidebar com não lidos por tema e *Recolher tudo*/*Expandir tudo*, importação/exportação OPML local e servidor, diálogos, erros e limites.
 
 | Gate | Comando | Falha quando |
 |---|---|---|
@@ -429,13 +448,15 @@ leitor_rss/
 │       ├── fetcher.py           # busca HTTP segura com limites e bloqueio de rede privada
 │       ├── storage.py           # SQLite local-first com migrações versionadas
 │       ├── suggestions.py       # catálogo local opt-in (SuggestedFeed + SUGGESTED_FEEDS)
+│       ├── opml.py              # importação/exportação OPML 2.0 (stdlib xml.etree)
 │       ├── local_backend.py     # contrato ReaderBackend + LocalBackend + mensagens de status
 │       ├── freshrss_client.py   # cliente HTTP da API Google Reader compatível do FreshRSS
 │       └── freshrss_backend.py  # adapta o cliente FreshRSS ao contrato ReaderBackend
 ├── tests/
 │   ├── conftest.py              # fixtures de XML RSS/Atom
-│   ├── test_app.py              # testes de UI com FakePage (31 testes)
+│   ├── test_app.py              # testes de UI com FakePage (38 testes)
 │   ├── test_suggestions.py      # catálogo e categorização automática (5 testes)
+│   ├── test_opml.py             # exportação, parsing, limites e mensagens OPML (7 testes)
 │   ├── test_models.py
 │   ├── test_parser.py
 │   ├── test_fetcher.py
@@ -485,6 +506,9 @@ Não há tradução, "Ler depois" nem pastas temáticas editáveis. A barra late
 **O que são fontes sugeridas?**
 É um catálogo local opt-in de 260 feeds em 26 temas (10 por tema), aberto pelo botão *Descobrir fontes* na barra lateral, e a mesma classificação alimenta o agrupamento automático da seção FONTES. Abrir o diálogo não consulta a rede nem assina nada; só a fonte em que você clicar em *Adicionar* é cadastrada, pelo mesmo `add_feed` do modo local ou do FreshRSS. Fontes já cadastradas aparecem como *Já adicionada*, e erros ficam visíveis no diálogo. O catálogo é estático e não há verificação automática de disponibilidade das URLs.
 
+**Como importo ou exporto minhas assinaturas?**
+Abra **Configurações → Fontes (OPML)**, informe o caminho do arquivo (padrão `~/leitor_rss.opml`) e clique em *Importar OPML* ou *Exportar OPML*. A exportação grava um OPML 2.0 com as fontes do modo ativo agrupadas por tema; a importação lê o arquivo, normaliza e deduplica as URLs e chama o backend ativo para cada fonte, mostrando quantas entraram e quais falharam. Pastas e títulos do arquivo não são preservados, e arquivos com `<!DOCTYPE`/`<!ENTITY`, acima de 1 MB ou com XML/URL inválidos são recusados.
+
 **Tem atualização automática?**
 Não. **Atualizar** é manual; não há refresh em segundo plano.
 
@@ -500,7 +524,7 @@ O mesmo código Flet pode ser empacotado/servido pelo Flet CLI. Neste ambiente, 
 
 **Local-first, sem telemetria.** Os dados de leitura, fontes, temas, imagens e favoritos ficam no SQLite do app. No modo servidor, o app só conversa com a URL do FreshRSS informada por você, usando HTTPS fora de loopback.
 
-A senha de API do FreshRSS nunca é persistida; as únicas configurações salvas são `theme_mode`, `server_url`, `server_username` e `collapsed_categories`. O `HttpFetcher` bloqueia endereços privados, loopback, link-local, reservados e multicast, revalida cada redirecionamento e limita tempo/tamanho das respostas.
+A senha de API do FreshRSS nunca é persistida; as únicas configurações salvas são `theme_mode`, `server_url`, `server_username` e `collapsed_categories`. A importação/exportação OPML lê e grava apenas o caminho de arquivo local informado, sem telemetria; os dados das fontes importadas seguem o backend ativo (SQLite local ou FreshRSS configurado). O `HttpFetcher` bloqueia endereços privados, loopback, link-local, reservados e multicast, revalida cada redirecionamento e limita tempo/tamanho das respostas.
 
 ---
 
@@ -517,6 +541,7 @@ A senha de API do FreshRSS nunca é persistida; as únicas configurações salva
 - [x] Tema escuro padrão e tema claro persistido entre sessões.
 - [x] Catálogo opt-in de fontes sugeridas (*Descobrir fontes*) com 260 fontes em 26 temas, adição só após clique, estado *Já adicionada* e erros no diálogo.
 - [x] Agrupamento automático das fontes assinadas por tema na barra lateral, com cabeçalhos recolhíveis por clique, não lidos por tema, botão *Recolher tudo*/*Expandir tudo* e estado recolhido persistido entre sessões.
+- [x] Importação e exportação OPML 2.0 em Configurações → Fontes (OPML), com agrupamento por tema na exportação, normalização/deduplicação na importação, limites de segurança e relato de falhas por fonte.
 - [x] Redesenho da interface com topbar, barra de status, sidebar, cartões e leitor; capturas reais em `docs/assets/`.
 - [x] Suíte com 100% de cobertura em statements, branches, functions e lines.
 
@@ -524,7 +549,7 @@ A senha de API do FreshRSS nunca é persistida; as únicas configurações salva
 
 - [ ] Validar integração real com FreshRSS em novas versões e cobrir escrita remota em ambiente de teste (as operações de escrita seguem cobertas só por mocks/cliente falso; a validação real de 24/12/2026 foi somente leitura).
 - [ ] Reconectar automaticamente ao servidor FreshRSS sem redigitar a senha (exigiria cofre nativo; hoje não existe).
-- [ ] Importação/exportação OPML.
+- [ ] Preservar pastas e títulos do OPML na importação e abrir seletor nativo de arquivos (hoje o campo é textual).
 - [ ] Atualização automática periódica em segundo plano.
 - [ ] Leitura do conteúdo completo do artigo (extração do HTML da página).
 - [ ] Busca full-text offline com FTS5.
