@@ -12,8 +12,10 @@ from rss_reader.app import RssApp
 from rss_reader.errors import AuthError, FetchError, ServerError
 from rss_reader.local_backend import LocalBackend
 from rss_reader.models import Article, Feed
+from rss_reader.opml import OpmlEntry, parse_opml
 from rss_reader.storage import Storage
 from rss_reader.suggestions import SUGGESTED_FEEDS
+from rss_reader.ui_theme import palette_for
 
 SEARCH_HINT = "Pesquisar artigos, fontes e assuntos..."
 
@@ -114,6 +116,12 @@ def has_text(value: Any, expected: str) -> bool:
 
 def has_exact_text(value: Any, expected: str) -> bool:
     return any(text == expected for text in all_texts(value))
+
+
+def find_text(container: Any, expected: str) -> ft.Text:
+    found = [c for c in walk(container) if isinstance(c, ft.Text) and c.value == expected]
+    assert len(found) == 1, f"texto {expected!r}: encontrados {len(found)}"
+    return found[0]
 
 
 def root(page: FakePage) -> Any:
@@ -1158,6 +1166,208 @@ def test_theme_in_settings_persists_and_restores_between_sessions(make_storage) 
     invalid_page = FakePage()
     RssApp(invalid_page, storage, backend).mount()
     assert invalid_page.theme_mode == ft.ThemeMode.DARK
+
+
+def test_settings_opml_export_writes_file_and_reports_status(
+    tmp_path: Path, make_storage
+) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    feed_aero = add_rss(
+        backend,
+        fetcher,
+        "https://meu-aero.example/feed",
+        "AERO Magazine",
+        [("aero-1", "Nota de aviação", "Resumo")],
+    )
+    RssApp(page, storage, backend).mount()
+    dialog = open_settings(page)
+    path_field = find_field(dialog, "Arquivo OPML")
+    assert path_field.value == str(Path.home() / "leitor_rss.opml")
+    output = tmp_path / "feeds.opml"
+    path_field.value = str(output)
+
+    click(find_button(dialog, "Exportar OPML"))
+    assert page.dialog is dialog
+    assert has_text(dialog, "OPML exportado: 1 fonte.")
+    assert has_text(root(page), "OPML exportado: 1 fonte.")
+    assert parse_opml(output.read_bytes()) == (
+        OpmlEntry(title="AERO Magazine", url=feed_aero.url),
+    )
+    assert page.updates >= 1
+
+    path_field.value = "   "
+    click(find_button(dialog, "Exportar OPML"))
+    assert has_text(dialog, "Informe o caminho do arquivo OPML.")
+    assert page.dialog is dialog
+
+    missing = tmp_path / "pasta-inexistente" / "feeds.opml"
+    path_field.value = str(missing)
+    click(find_button(dialog, "Exportar OPML"))
+    assert has_text(
+        dialog,
+        "Não foi possível exportar o OPML: verifique o caminho e as permissões.",
+    )
+    assert not missing.exists()
+    assert page.dialog is dialog
+
+
+def test_settings_opml_import_adds_feeds_and_reports_partial_errors(
+    tmp_path: Path, make_storage
+) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    url_um = "https://um.example/feed"
+    url_dois = "https://dois.example/feed"
+    url_falha = "https://falha.example/feed"
+    url_tres = "https://tres.example/feed"
+    fetcher.responses[url_um] = rss_bytes("Feed Um", [("u1", "Artigo Um", "Resumo")])
+    fetcher.responses[url_dois] = rss_bytes(
+        "Feed Dois", [("d1", "Artigo Dois", "Resumo")]
+    )
+    fetcher.responses[url_falha] = FetchError("Falha simulada.")
+    fetcher.responses[url_tres] = rss_bytes(
+        "Feed Três", [("t1", "Artigo Três", "Resumo")]
+    )
+    backend = LocalBackend(storage, fetcher)
+    RssApp(page, storage, backend).mount()
+    import_file = tmp_path / "import.opml"
+    import_file.write_text(
+        f"""<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0"><body>
+  <outline text="Feed Um" xmlUrl="{url_um}" />
+  <outline text="Feed Um repetido" xmlUrl="{url_um}" />
+  <outline text="Feed Falha" xmlUrl="{url_falha}" />
+  <outline text="Pasta">
+    <outline text="Feed Dois" xmlUrl="{url_dois}" />
+  </outline>
+</body></opml>""",
+        encoding="utf-8",
+    )
+    dialog = open_settings(page)
+    path_field = find_field(dialog, "Arquivo OPML")
+    path_field.value = str(import_file)
+
+    click(find_button(dialog, "Importar OPML"))
+    assert page.dialog is dialog
+    assert [feed.title for feed in backend.list_feeds()] == ["Feed Dois", "Feed Um"]
+    assert fetcher.calls == [url_um, url_falha, url_dois]
+    message = (
+        f"OPML importado: 2 fontes adicionadas. Erros: {url_falha}: Falha simulada."
+    )
+    assert find_text(dialog, message).color == palette_for(page.theme_mode).danger
+    assert has_text(root(page), message)
+    assert has_text(root(page), "Feed Um")
+    assert has_text(root(page), "Feed Dois")
+    assert page.updates >= 1
+
+    success_file = tmp_path / "ok.opml"
+    success_file.write_text(
+        f'<opml version="2.0"><body><outline xmlUrl="{url_tres}" /></body></opml>',
+        encoding="utf-8",
+    )
+    path_field.value = str(success_file)
+    click(find_button(dialog, "Importar OPML"))
+    assert page.dialog is dialog
+    assert find_text(dialog, "OPML importado: 1 fonte adicionada.").color == (
+        palette_for(page.theme_mode).accent
+    )
+    assert [feed.title for feed in backend.list_feeds()] == [
+        "Feed Dois",
+        "Feed Três",
+        "Feed Um",
+    ]
+    assert has_text(root(page), "Feed Três")
+
+
+def test_settings_opml_import_reports_empty_invalid_and_unreadable_files(
+    tmp_path: Path, make_storage
+) -> None:
+    page = FakePage()
+    storage = make_storage()
+    backend = LocalBackend(storage, FakeFetcher())
+    RssApp(page, storage, backend).mount()
+    dialog = open_settings(page)
+    path_field = find_field(dialog, "Arquivo OPML")
+
+    path_field.value = "  "
+    click(find_button(dialog, "Importar OPML"))
+    assert has_text(dialog, "Informe o caminho do arquivo OPML.")
+
+    missing = tmp_path / "nao-existe.opml"
+    path_field.value = str(missing)
+    click(find_button(dialog, "Importar OPML"))
+    assert has_text(
+        dialog,
+        "Não foi possível ler o OPML: verifique o caminho e as permissões.",
+    )
+
+    malformed = tmp_path / "malformado.opml"
+    malformed.write_bytes(b"<opml><body>")
+    path_field.value = str(malformed)
+    click(find_button(dialog, "Importar OPML"))
+    assert has_text(dialog, "Arquivo OPML inválido.")
+
+    empty = tmp_path / "vazio.opml"
+    empty.write_text('<opml version="2.0"><body /></opml>', encoding="utf-8")
+    path_field.value = str(empty)
+    click(find_button(dialog, "Importar OPML"))
+    assert find_text(dialog, "Nenhuma fonte encontrada no OPML.").color == (
+        palette_for(page.theme_mode).muted
+    )
+    assert page.dialog is dialog
+    assert backend.list_feeds() == []
+    assert backend.list_articles() == []
+
+
+def test_settings_opml_uses_active_server_backend(
+    tmp_path: Path, make_storage
+) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fake = FakeServerClient(
+        feeds=[feed("feed/1", "Ciência Hoje")],
+        articles=[article("i1", "feed/1", "Foguete")],
+    )
+    factory = ClientFactory(fake)
+    RssApp(
+        page,
+        storage,
+        LocalBackend(storage, FakeFetcher()),
+        client_factory=factory,
+    ).mount()
+    dialog = open_settings(page)
+    find_field(dialog, "URL do servidor").value = "https://rss.example.com"
+    find_field(dialog, "Usuário").value = "luiz"
+    find_field(dialog, "Senha de API").value = "senha-teste"
+    click(find_button(dialog, "Conectar"))
+    assert page.dialog is None
+
+    output = tmp_path / "servidor.opml"
+    dialog = open_settings(page)
+    find_field(dialog, "Arquivo OPML").value = str(output)
+    click(find_button(dialog, "Exportar OPML"))
+    assert parse_opml(output.read_bytes()) == (
+        OpmlEntry(title="Ciência Hoje", url="https://ciencia.example.com/rss"),
+    )
+
+    fake.added_feed = feed("feed/2", "Nova Fonte", "https://nova.example/rss")
+    import_file = tmp_path / "servidor-import.opml"
+    import_file.write_text(
+        '<opml version="2.0"><body>'
+        '<outline xmlUrl="https://nova.example/rss" />'
+        "</body></opml>",
+        encoding="utf-8",
+    )
+    find_field(dialog, "Arquivo OPML").value = str(import_file)
+    click(find_button(dialog, "Importar OPML"))
+    assert fake.quickadd_calls == ["https://nova.example/rss"]
+    assert has_text(dialog, "OPML importado: 1 fonte adicionada.")
+    assert has_text(root(page), "Nova Fonte")
+    assert page.dialog is dialog
 
 
 def test_toggle_favorite_from_card_and_detail_updates_ui(make_storage) -> None:

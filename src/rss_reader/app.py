@@ -22,6 +22,12 @@ from .local_backend import (
     format_refresh_message,
 )
 from .models import Article, Feed, format_date
+from .opml import (
+    export_opml,
+    format_opml_export_message,
+    format_opml_import_message,
+    parse_opml,
+)
 from .storage import Storage
 from .suggestions import (
     FALLBACK_CATEGORY,
@@ -1389,6 +1395,89 @@ class RssApp:
             self._page.update()
 
         theme_button.on_click = toggle_theme
+        outline_style = ft.ButtonStyle(
+            color=palette.accent,
+            icon_color=palette.accent,
+            side=ft.BorderSide(1, palette.border),
+        )
+        opml_path_field = ft.TextField(
+            label="Arquivo OPML",
+            value=str(Path.home() / "leitor_rss.opml"),
+            expand=True,
+        )
+        opml_feedback = ft.Text("", size=12, color=palette.muted)
+
+        def opml_path() -> Path | None:
+            raw = (opml_path_field.value or "").strip()
+            if not raw:
+                opml_feedback.value = "Informe o caminho do arquivo OPML."
+                opml_feedback.color = palette.danger
+                self._page.update()
+                return None
+            return Path(raw).expanduser()
+
+        def export_opml_file(event: object = None) -> None:
+            path = opml_path()
+            if path is None:
+                return
+            feeds = self._backend.list_feeds()
+            try:
+                path.write_text(export_opml(feeds), encoding="utf-8")
+            except OSError:
+                opml_feedback.value = (
+                    "Não foi possível exportar o OPML: verifique o caminho e as permissões."
+                )
+                opml_feedback.color = palette.danger
+                self._page.update()
+                return
+            message = format_opml_export_message(len(feeds))
+            self._status = message
+            opml_feedback.value = message
+            opml_feedback.color = palette.accent
+            self._reload()
+            self._page.update()
+
+        def import_opml_file(event: object = None) -> None:
+            path = opml_path()
+            if path is None:
+                return
+            try:
+                data = path.read_bytes()
+            except OSError:
+                opml_feedback.value = (
+                    "Não foi possível ler o OPML: verifique o caminho e as permissões."
+                )
+                opml_feedback.color = palette.danger
+                self._page.update()
+                return
+            try:
+                entries = parse_opml(data)
+            except RssError as exc:
+                opml_feedback.value = str(exc)
+                opml_feedback.color = palette.danger
+                self._page.update()
+                return
+            imported = 0
+            errors: list[str] = []
+            for entry in entries:
+                try:
+                    self._backend.add_feed(entry.url)
+                except RssError as exc:
+                    errors.append(f"{entry.url}: {exc}")
+                else:
+                    imported += 1
+            message = format_opml_import_message(imported, errors)
+            self._status = message
+            opml_feedback.value = message
+            if errors:
+                opml_feedback.color = palette.danger
+            elif imported:
+                opml_feedback.color = palette.accent
+            else:
+                opml_feedback.color = palette.muted
+            self._reload()
+            self._page.update()
+
         url_field = ft.TextField(
             label="URL do servidor",
             hint_text="https://servidor.exemplo.com",
@@ -1452,31 +1541,72 @@ class RssApp:
         dialog = ft.AlertDialog(
             modal=True,
             title=ft.Text("Configurações"),
-            content=ft.Column(
-                [
-                    ft.Text("Aparência", size=12, weight=ft.FontWeight.W_700, color=palette.muted),
-                    theme_label,
-                    theme_button,
-                    ft.Container(height=1, bgcolor=palette.border),
-                    ft.Text(
-                        "Servidor FreshRSS",
-                        size=13,
-                        weight=ft.FontWeight.W_700,
-                        color=palette.text,
-                    ),
-                    ft.Text(
-                        "Informe a URL do FreshRSS e a senha de API. "
-                        "A senha é usada só em memória e não é salva.",
-                        size=12,
-                        color=palette.muted,
-                    ),
-                    url_field,
-                    username_field,
-                    password_field,
-                    error_text,
-                ],
-                tight=True,
-                width=460,
+            content=ft.Container(
+                width=480,
+                height=280,
+                content=ft.Column(
+                    [
+                        ft.Text(
+                            "Aparência",
+                            size=12,
+                            weight=ft.FontWeight.W_700,
+                            color=palette.muted,
+                        ),
+                        theme_label,
+                        theme_button,
+                        ft.Container(height=1, bgcolor=palette.border),
+                        ft.Text(
+                            "Fontes (OPML)",
+                            size=13,
+                            weight=ft.FontWeight.W_700,
+                            color=palette.text,
+                        ),
+                        ft.Text(
+                            "Importa ou exporta as assinaturas em um arquivo OPML 2.0. "
+                            "A importação adiciona as fontes pelo backend ativo.",
+                            size=12,
+                            color=palette.muted,
+                        ),
+                        opml_path_field,
+                        ft.Row(
+                            [
+                                ft.OutlinedButton(
+                                    content="Importar OPML",
+                                    icon=ft.Icons.FILE_OPEN_OUTLINED,
+                                    on_click=import_opml_file,
+                                    style=outline_style,
+                                ),
+                                ft.OutlinedButton(
+                                    content="Exportar OPML",
+                                    icon=ft.Icons.FILE_DOWNLOAD_OUTLINED,
+                                    on_click=export_opml_file,
+                                    style=outline_style,
+                                ),
+                            ],
+                            spacing=8,
+                        ),
+                        opml_feedback,
+                        ft.Container(height=1, bgcolor=palette.border),
+                        ft.Text(
+                            "Servidor FreshRSS",
+                            size=13,
+                            weight=ft.FontWeight.W_700,
+                            color=palette.text,
+                        ),
+                        ft.Text(
+                            "Informe a URL do FreshRSS e a senha de API. "
+                            "A senha é usada só em memória e não é salva.",
+                            size=12,
+                            color=palette.muted,
+                        ),
+                        url_field,
+                        username_field,
+                        password_field,
+                        error_text,
+                    ],
+                    spacing=8,
+                    scroll=ft.ScrollMode.AUTO,
+                ),
             ),
             actions=[
                 ft.TextButton(content="Usar modo local", on_click=use_local),
