@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from itertools import groupby
 from pathlib import Path
 from typing import Protocol
 
@@ -21,7 +22,12 @@ from .local_backend import (
 )
 from .models import Article, Feed, format_date
 from .storage import Storage
-from .suggestions import SUGGESTED_FEEDS, SuggestedFeed
+from .suggestions import (
+    FALLBACK_CATEGORY,
+    SUGGESTED_FEEDS,
+    SuggestedFeed,
+    categorize_feed,
+)
 from .ui_theme import (
     ARTICLE_LIST_WIDTH,
     READING_MAX_WIDTH,
@@ -80,6 +86,7 @@ class RssApp:
         self._nav = NAV_ALL
         self._selected_feed_id: str | None = None
         self._selected_article_id: str | None = None
+        self._collapsed_categories: set[str] = set()
         self._query = ""
         self._unread_only = False
         self._status = "Pronto."
@@ -434,63 +441,110 @@ class RssApp:
             ),
         ]
         feed_controls: list[ft.Control] = []
+        grouped: dict[str, list[Feed]] = {}
         for feed in self._feeds:
-            selected = self._nav == NAV_FEED and feed.id == self._selected_feed_id
-            count = self._counts.get(feed.id, 0)
+            category = categorize_feed(feed.title, feed.url)
+            grouped.setdefault(category, []).append(feed)
+        ordered_categories = sorted(
+            grouped, key=lambda category: (category == FALLBACK_CATEGORY, category)
+        )
+        for category in ordered_categories:
+            feeds = grouped[category]
+            collapsed = category in self._collapsed_categories
             feed_controls.append(
                 ft.Container(
-                    bgcolor=palette.accent_soft if selected else None,
+                    data=f"nav:category:{category}",
+                    on_click=lambda event=None, cat=category: self._toggle_category(cat),
                     border_radius=8,
-                    padding=ft.Padding.only(left=0, right=2, top=2, bottom=2),
+                    padding=ft.Padding.symmetric(horizontal=6, vertical=5),
                     content=ft.Row(
                         [
-                            ft.Container(
-                                data=f"nav:feed:{feed.id}",
-                                on_click=lambda event=None, fid=feed.id: self._select_feed(fid),
-                                bgcolor=palette.accent_soft if selected else None,
-                                border_radius=8,
-                                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
-                                expand=True,
-                                content=ft.Row(
-                                    [
-                                        ft.Icon(
-                                            ft.Icons.RSS_FEED,
-                                            size=16,
-                                            color=palette.accent if selected else palette.muted,
-                                        ),
-                                        ft.Text(
-                                            feed.title,
-                                            size=12,
-                                            color=palette.text if selected else palette.muted,
-                                            max_lines=1,
-                                            overflow=ft.TextOverflow.ELLIPSIS,
-                                            expand=True,
-                                        ),
-                                        ft.Text(
-                                            str(count),
-                                            data=f"count:feed:{feed.id}",
-                                            size=11,
-                                            color=palette.accent if selected or count > 0 else palette.muted,
-                                            weight=ft.FontWeight.W_600,
-                                        ),
-                                    ],
-                                    spacing=6,
-                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                ),
+                            ft.Icon(
+                                ft.Icons.CHEVRON_RIGHT
+                                if collapsed
+                                else ft.Icons.EXPAND_MORE,
+                                size=16,
+                                color=palette.muted,
                             ),
-                            ft.IconButton(
-                                icon=ft.Icons.DELETE_OUTLINE,
-                                tooltip=f"Remover {feed.title}",
-                                icon_size=14,
-                                icon_color=palette.muted,
-                                on_click=lambda event=None, fid=feed.id: self._on_remove_feed(fid),
+                            ft.Text(
+                                category.upper(),
+                                size=10,
+                                weight=ft.FontWeight.W_700,
+                                color=palette.muted,
+                                expand=True,
+                            ),
+                            ft.Text(
+                                str(len(feeds)),
+                                size=10,
+                                color=palette.muted,
                             ),
                         ],
-                        spacing=0,
+                        spacing=2,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                 )
             )
+            if collapsed:
+                continue
+            for feed in feeds:
+                selected = self._nav == NAV_FEED and feed.id == self._selected_feed_id
+                count = self._counts.get(feed.id, 0)
+                feed_controls.append(
+                    ft.Container(
+                        bgcolor=palette.accent_soft if selected else None,
+                        border_radius=8,
+                        padding=ft.Padding.only(left=0, right=2, top=2, bottom=2),
+                        content=ft.Row(
+                            [
+                                ft.Container(
+                                    data=f"nav:feed:{feed.id}",
+                                    on_click=lambda event=None, fid=feed.id: self._select_feed(fid),
+                                    bgcolor=palette.accent_soft if selected else None,
+                                    border_radius=8,
+                                    padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                                    expand=True,
+                                    content=ft.Row(
+                                        [
+                                            ft.Icon(
+                                                ft.Icons.RSS_FEED,
+                                                size=16,
+                                                color=palette.accent if selected else palette.muted,
+                                            ),
+                                            ft.Text(
+                                                feed.title,
+                                                size=12,
+                                                color=palette.text if selected else palette.muted,
+                                                max_lines=1,
+                                                overflow=ft.TextOverflow.ELLIPSIS,
+                                                expand=True,
+                                            ),
+                                            ft.Text(
+                                                str(count),
+                                                data=f"count:feed:{feed.id}",
+                                                size=11,
+                                                color=palette.accent
+                                                if selected or count > 0
+                                                else palette.muted,
+                                                weight=ft.FontWeight.W_600,
+                                            ),
+                                        ],
+                                        spacing=6,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                    ),
+                                ),
+                                ft.IconButton(
+                                    icon=ft.Icons.DELETE_OUTLINE,
+                                    tooltip=f"Remover {feed.title}",
+                                    icon_size=14,
+                                    icon_color=palette.muted,
+                                    on_click=lambda event=None, fid=feed.id: self._on_remove_feed(fid),
+                                ),
+                            ],
+                            spacing=0,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                    )
+                )
         if not self._feeds:
             feed_controls.append(
                 ft.Container(
@@ -888,58 +942,12 @@ class RssApp:
 
     # ----------------------------------------------------------------- ações
 
-    def _on_open_add_feed_dialog(self, event: object = None) -> None:
+    def _render_suggestions(
+        self,
+        list_column: ft.Column,
+        add: Callable[[SuggestedFeed], None],
+    ) -> None:
         palette = self._palette
-        field = ft.TextField(
-            label="URL do feed",
-            hint_text="https://exemplo.com/rss",
-            expand=True,
-            autofocus=True,
-        )
-        error = ft.Text("", size=12, color=palette.danger)
-
-        def submit(event: object = None) -> None:
-            try:
-                feed = self._backend.add_feed(field.value or "")
-            except RssError as exc:
-                error.value = str(exc)
-                self._page.update()
-                return
-            self._nav = NAV_FEED
-            self._selected_feed_id = feed.id
-            self._selected_article_id = None
-            self._unread_only = False
-            self._status = f"Fonte adicionada: {feed.title}"
-            self._close_dialog()
-            self._reload()
-
-        field.on_submit = submit
-        dialog = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Adicionar fonte"),
-            content=ft.Column(
-                [
-                    ft.Text("Informe a URL de um feed RSS ou Atom."),
-                    field,
-                    error,
-                ],
-                tight=True,
-                width=440,
-            ),
-            actions=[
-                ft.TextButton(
-                    content="Cancelar",
-                    on_click=lambda event=None: self._close_dialog(),
-                ),
-                ft.FilledButton(content="Adicionar", on_click=submit),
-            ],
-        )
-        self._page.show_dialog(dialog)
-
-    def _on_open_suggestions_dialog(self, event: object = None) -> None:
-        palette = self._palette
-        feedback = ft.Text("", size=12, color=palette.muted)
-        list_column = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO)
         available_style = ft.ButtonStyle(
             color=palette.accent,
             icon_color=palette.accent,
@@ -954,11 +962,20 @@ class RssApp:
             padding=ft.Padding.symmetric(horizontal=10, vertical=6),
             shape=ft.RoundedRectangleBorder(radius=8),
         )
-
-        def rebuild() -> None:
-            added_urls = {feed.url for feed in self._backend.list_feeds()}
-            rows: list[ft.Control] = []
-            for suggestion in SUGGESTED_FEEDS:
+        added_urls = {feed.url for feed in self._backend.list_feeds()}
+        rows: list[ft.Control] = []
+        for category, suggestions in groupby(
+            SUGGESTED_FEEDS, key=lambda item: item.category
+        ):
+            rows.append(
+                ft.Text(
+                    category.upper(),
+                    size=11,
+                    weight=ft.FontWeight.W_700,
+                    color=palette.accent,
+                )
+            )
+            for suggestion in suggestions:
                 if suggestion.url in added_urls:
                     action = ft.OutlinedButton(
                         content="Já adicionada",
@@ -987,22 +1004,16 @@ class RssApp:
                                 ft.Row(
                                     [
                                         ft.Text(
-                                            suggestion.category.upper(),
-                                            size=10,
-                                            weight=ft.FontWeight.W_700,
-                                            color=palette.accent,
+                                            suggestion.title,
+                                            size=13,
+                                            weight=ft.FontWeight.W_600,
+                                            color=palette.text,
                                             expand=True,
                                         ),
                                         action,
                                     ],
                                     spacing=8,
                                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                ),
-                                ft.Text(
-                                    suggestion.title,
-                                    size=13,
-                                    weight=ft.FontWeight.W_600,
-                                    color=palette.text,
                                 ),
                                 ft.Text(
                                     suggestion.description,
@@ -1020,7 +1031,95 @@ class RssApp:
                         ),
                     )
                 )
-            list_column.controls = rows
+        list_column.controls = rows
+
+    def _on_open_add_feed_dialog(self, event: object = None) -> None:
+        palette = self._palette
+        field = ft.TextField(
+            label="URL do feed",
+            hint_text="https://exemplo.com/rss",
+            expand=True,
+            autofocus=True,
+        )
+        error = ft.Text("", size=12, color=palette.danger)
+        list_column = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO)
+
+        def finish(feed: Feed) -> None:
+            self._nav = NAV_FEED
+            self._selected_feed_id = feed.id
+            self._selected_article_id = None
+            self._unread_only = False
+            self._status = f"Fonte adicionada: {feed.title}"
+            self._close_dialog()
+            self._reload()
+
+        def submit(event: object = None) -> None:
+            try:
+                feed = self._backend.add_feed(field.value or "")
+            except RssError as exc:
+                error.value = str(exc)
+                self._page.update()
+                return
+            finish(feed)
+
+        def add(suggestion: SuggestedFeed) -> None:
+            try:
+                feed = self._backend.add_feed(suggestion.url)
+            except RssError as exc:
+                error.value = str(exc)
+                rebuild()
+                self._page.update()
+                return
+            finish(feed)
+
+        def rebuild() -> None:
+            self._render_suggestions(list_column, add)
+
+        field.on_submit = submit
+        rebuild()
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Adicionar fonte"),
+            content=ft.Column(
+                [
+                    ft.Text("Informe a URL de um feed RSS ou Atom."),
+                    field,
+                    error,
+                    ft.Text(
+                        "Fontes sugeridas",
+                        size=13,
+                        weight=ft.FontWeight.W_600,
+                        color=palette.text,
+                    ),
+                    ft.Text(
+                        "Ou escolha uma fonte sugerida e clique em Adicionar.",
+                        size=12,
+                        color=palette.muted,
+                    ),
+                    ft.Container(content=list_column, height=300, width=600),
+                ],
+                tight=True,
+                width=620,
+            ),
+            actions=[
+                ft.TextButton(
+                    content="Cancelar",
+                    on_click=lambda event=None: self._close_dialog(),
+                ),
+                ft.FilledButton(
+                    content="Adicionar", data="add-feed-submit", on_click=submit
+                ),
+            ],
+        )
+        self._page.show_dialog(dialog)
+
+    def _on_open_suggestions_dialog(self, event: object = None) -> None:
+        palette = self._palette
+        feedback = ft.Text("", size=12, color=palette.muted)
+        list_column = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO)
+
+        def rebuild() -> None:
+            self._render_suggestions(list_column, add)
 
         def add(suggestion: SuggestedFeed) -> None:
             try:
@@ -1122,6 +1221,13 @@ class RssApp:
             else "Artigo adicionado aos favoritos."
         )
         self._reload()
+
+    def _toggle_category(self, category: str) -> None:
+        if category in self._collapsed_categories:
+            self._collapsed_categories.remove(category)
+        else:
+            self._collapsed_categories.add(category)
+        self._render()
 
     def _select_feed(self, feed_id: str) -> None:
         self._nav = NAV_FEED

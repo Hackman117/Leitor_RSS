@@ -227,6 +227,16 @@ def open_add_feed(page: FakePage) -> Any:
     return page.dialog
 
 
+def submit_add_feed(dialog: Any) -> None:
+    found = [
+        c
+        for c in walk(dialog)
+        if isinstance(c, ft.FilledButton) and c.data == "add-feed-submit"
+    ]
+    assert len(found) == 1
+    click(found[0])
+
+
 def open_settings(page: FakePage) -> Any:
     click(find_button(root(page), "Configurações"))
     assert page.dialog is not None
@@ -237,6 +247,12 @@ def open_suggestions(page: FakePage) -> Any:
     click(find_button(root(page), "Descobrir fontes"))
     assert page.dialog is not None
     return page.dialog
+
+
+def catalog_feed(title: str) -> Any:
+    found = [feed for feed in SUGGESTED_FEEDS if feed.title == title]
+    assert len(found) == 1, f"sugestão {title!r}: encontradas {len(found)}"
+    return found[0]
 
 
 def suggestion_action(container: Any, url: str) -> Any:
@@ -507,7 +523,7 @@ def test_add_feed_dialog_validates_adds_duplicate_and_cancels(make_storage) -> N
     dialog = open_add_feed(page)
     assert has_text(dialog, "Adicionar fonte")
     find_field(dialog, "URL do feed").value = "ftp://invalido.example.com/rss"
-    click(find_button(dialog, "Adicionar"))
+    submit_add_feed(dialog)
     assert page.dialog is dialog
     assert has_text(dialog, "Use uma URL http:// ou https://.")
     assert find_field(dialog, "URL do feed").value == "ftp://invalido.example.com/rss"
@@ -530,7 +546,7 @@ def test_add_feed_dialog_validates_adds_duplicate_and_cancels(make_storage) -> N
 
     dialog = open_add_feed(page)
     find_field(dialog, "URL do feed").value = "https://a.example.com/rss"
-    click(find_button(dialog, "Adicionar"))
+    submit_add_feed(dialog)
     assert page.dialog is dialog
     assert has_text(dialog, "Esta fonte já está cadastrada.")
 
@@ -538,7 +554,7 @@ def test_add_feed_dialog_validates_adds_duplicate_and_cancels(make_storage) -> N
         "A fonte respondeu com erro HTTP 500."
     )
     find_field(dialog, "URL do feed").value = "https://erro.example.com/rss"
-    click(find_button(dialog, "Adicionar"))
+    submit_add_feed(dialog)
     assert page.dialog is dialog
     assert has_text(dialog, "A fonte respondeu com erro HTTP 500.")
 
@@ -821,6 +837,61 @@ def test_remove_feed_selected_and_unselected(make_storage) -> None:
     assert has_text(view, "Nenhum artigo encontrado.")
     assert find_count(view, "all") == "0"
     assert has_clickable(view, f"nav:feed:{feed_b.id}") is False
+
+
+def test_sidebar_groups_feeds_automatically_by_topic_and_collapses_with_click(make_storage) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    feed_aero = add_rss(
+        backend,
+        fetcher,
+        catalog_feed("AERO Magazine").url,
+        "AERO Magazine",
+        [("aero-1", "Nota de aviação", "Resumo")],
+    )
+    feed_nasa = add_rss(
+        backend,
+        fetcher,
+        catalog_feed("NASA · Image of the Day").url,
+        "NASA · Image of the Day",
+        [("nasa-1", "Imagem do dia", "Resumo")],
+    )
+    feed_economia = add_rss(
+        backend,
+        fetcher,
+        "https://meu-blog.example/rss",
+        "Boletim de Economia",
+        [("eco-1", "PIB cresce", "Resumo")],
+    )
+    feed_outras = add_rss(
+        backend,
+        fetcher,
+        "https://bairro.example/rss",
+        "Diário do bairro",
+        [("bairro-1", "Nota do bairro", "Resumo")],
+    )
+    RssApp(page, storage, backend).mount()
+    view = root(page)
+
+    for category in ("AVIAÇÃO", "CIÊNCIA", "ECONOMIA", "OUTRAS FONTES"):
+        assert sum(text == category for text in all_texts(view)) == 1
+    for feed in (feed_aero, feed_nasa, feed_economia, feed_outras):
+        assert has_clickable(view, f"nav:feed:{feed.id}")
+    for category in ("Aviação", "Ciência", "Economia", "Outras fontes"):
+        assert has_clickable(view, f"nav:category:{category}")
+
+    click(find_clickable(view, "nav:category:Aviação"))
+    view = root(page)
+    assert has_clickable(view, "nav:category:Aviação")
+    assert has_clickable(view, f"nav:feed:{feed_aero.id}") is False
+    assert has_clickable(view, f"nav:feed:{feed_nasa.id}")
+    assert has_clickable(view, f"nav:feed:{feed_economia.id}")
+
+    click(find_clickable(view, "nav:category:Aviação"))
+    view = root(page)
+    assert has_clickable(view, f"nav:feed:{feed_aero.id}")
 
 
 def test_compact_navigation_flow_and_resize(make_storage, rss_xml: bytes) -> None:
@@ -1197,7 +1268,7 @@ def test_server_reconnect_use_local_and_operation_errors(make_storage) -> None:
     fake1.quickadd_error = ServerError("O servidor recusou a assinatura da fonte.")
     dialog = open_add_feed(page)
     find_field(dialog, "URL do feed").value = "https://nova.example.com/rss"
-    click(find_button(dialog, "Adicionar"))
+    submit_add_feed(dialog)
     assert page.dialog is dialog
     assert has_text(dialog, "O servidor recusou a assinatura da fonte.")
     click(find_button(dialog, "Cancelar"))
@@ -1256,7 +1327,7 @@ def test_server_reconnect_use_local_and_operation_errors(make_storage) -> None:
     fake1.added_articles = [article("i3", "feed/3", "Artigo Novo")]
     dialog = open_add_feed(page)
     find_field(dialog, "URL do feed").value = "https://nova.example.com/rss"
-    click(find_button(dialog, "Adicionar"))
+    submit_add_feed(dialog)
     assert page.dialog is None
     view = root(page)
     assert has_text(view, "Fonte adicionada: Nova Fonte")
@@ -1318,6 +1389,84 @@ def test_open_link_callback_and_default_flet_launcher(make_storage, rss_xml: byt
     assert kwargs == {}
 
 
+def test_add_feed_dialog_lists_suggestions_without_adding_before_click(make_storage) -> None:
+    _app, page, _storage, fetcher, backend = build_local(make_storage)
+    existing = catalog_feed("CISA · Alertas e avisos")
+    add_rss(backend, fetcher, existing.url, "CISA", [("cisa-0", "Alerta", "Resumo")])
+    fetcher.calls.clear()
+
+    dialog = open_add_feed(page)
+    assert has_text(dialog, "Fontes sugeridas")
+    assert has_text(dialog, "Ou escolha uma fonte sugerida")
+    for suggestion in SUGGESTED_FEEDS:
+        assert has_text(dialog, suggestion.category.upper())
+        assert has_text(dialog, suggestion.title)
+        assert has_text(dialog, suggestion.description)
+        assert has_text(dialog, suggestion.url)
+        button = suggestion_action(dialog, suggestion.url)
+        if suggestion.url == existing.url:
+            assert button.content == "Já adicionada"
+            assert button.disabled is True
+            assert button.on_click is None
+        else:
+            assert button.content == "Adicionar"
+            assert not button.disabled
+            assert button.on_click is not None
+    for category in sorted({item.category for item in SUGGESTED_FEEDS}):
+        assert sum(text == category.upper() for text in all_texts(dialog)) == 1
+    assert fetcher.calls == []
+    assert [feed.url for feed in backend.list_feeds()] == [existing.url]
+
+
+def test_add_feed_dialog_adds_suggestion_after_click(make_storage) -> None:
+    _app, page, _storage, fetcher, backend = build_local(make_storage)
+    target = catalog_feed("NASA · Image of the Day")
+    fetcher.responses[target.url] = rss_bytes(
+        "NASA APOD", [("apod-1", "Galáxia distante", "Resumo")]
+    )
+
+    dialog = open_add_feed(page)
+    assert fetcher.calls == []
+    click(suggestion_action(dialog, target.url))
+
+    assert fetcher.calls == [target.url]
+    assert page.dialog is None
+    feeds = backend.list_feeds()
+    assert [(feed.title, feed.url) for feed in feeds] == [("NASA APOD", target.url)]
+    view = root(page)
+    assert has_text(view, "Fonte adicionada: NASA APOD")
+    assert has_text(view, "NASA APOD")
+    assert has_text(view, "Galáxia distante")
+    assert find_count(view, "all") == "1"
+    assert find_count(view, "unread") == "1"
+    assert find_count(view, f"feed:{feeds[0].id}") == "1"
+    assert find_clickable(view, f"nav:feed:{feeds[0].id}").bgcolor is not None
+
+
+def test_add_feed_dialog_shows_suggestion_error_and_already_added(make_storage) -> None:
+    _app, page, _storage, fetcher, backend = build_local(make_storage)
+    dialog = open_add_feed(page)
+
+    failing = catalog_feed("NASA JPL · Notícias de engenharia espacial")
+    fetcher.responses[failing.url] = FetchError("A fonte respondeu com erro HTTP 500.")
+    click(suggestion_action(dialog, failing.url))
+    assert page.dialog is dialog
+    assert has_text(dialog, "A fonte respondeu com erro HTTP 500.")
+    assert backend.list_feeds() == []
+    assert suggestion_action(dialog, failing.url).content == "Adicionar"
+
+    duplicate = catalog_feed("arXiv · Ciências planetárias (astro-ph.EP)")
+    fetcher.responses[duplicate.url] = rss_bytes(
+        "NASA", [("nasa-1", "Notícia espacial", "Resumo")]
+    )
+    backend.add_feed(duplicate.url)
+    click(suggestion_action(dialog, duplicate.url))
+    assert page.dialog is dialog
+    assert has_text(dialog, "Esta fonte já está cadastrada.")
+    assert suggestion_action(dialog, duplicate.url).content == "Já adicionada"
+    assert [feed.url for feed in backend.list_feeds()] == [duplicate.url]
+
+
 def test_suggestions_dialog_lists_catalog_without_adding_before_click(make_storage) -> None:
     _app, page, _storage, fetcher, backend = build_local(make_storage)
 
@@ -1334,6 +1483,8 @@ def test_suggestions_dialog_lists_catalog_without_adding_before_click(make_stora
         assert button.content == "Adicionar"
         assert not button.disabled
         assert button.on_click is not None
+    for category in sorted({item.category for item in SUGGESTED_FEEDS}):
+        assert sum(text == category.upper() for text in all_texts(dialog)) == 1
     assert fetcher.calls == []
     assert backend.list_feeds() == []
     assert page.dialog is dialog
@@ -1342,7 +1493,7 @@ def test_suggestions_dialog_lists_catalog_without_adding_before_click(make_stora
 
 def test_suggestions_add_after_click_updates_dialog_sidebar_and_status(make_storage) -> None:
     _app, page, _storage, fetcher, backend = build_local(make_storage)
-    target = SUGGESTED_FEEDS[0]
+    target = catalog_feed("AERO Magazine")
     fetcher.responses[target.url] = rss_bytes(
         "AERO Magazine", [("aero-1", "Avião elétrico", "Resumo da aviação")]
     )
@@ -1360,7 +1511,9 @@ def test_suggestions_add_after_click_updates_dialog_sidebar_and_status(make_stor
     assert added_button.content == "Já adicionada"
     assert added_button.disabled is True
     assert added_button.on_click is None
-    for other in SUGGESTED_FEEDS[1:]:
+    for other in SUGGESTED_FEEDS:
+        if other.url == target.url:
+            continue
         other_button = suggestion_action(dialog, other.url)
         assert other_button.content == "Adicionar"
         assert not other_button.disabled
@@ -1377,7 +1530,7 @@ def test_suggestions_add_after_click_updates_dialog_sidebar_and_status(make_stor
 
 def test_suggestions_mark_existing_feed_as_already_added(make_storage) -> None:
     _app, page, _storage, fetcher, backend = build_local(make_storage)
-    existing = SUGGESTED_FEEDS[4]
+    existing = catalog_feed("arXiv · Robótica (cs.RO)")
     add_rss(backend, fetcher, existing.url, "arXiv Robótica", [("ro-1", "Robô", "Resumo")])
     fetcher.calls.clear()
 
@@ -1389,7 +1542,7 @@ def test_suggestions_mark_existing_feed_as_already_added(make_storage) -> None:
     assert existing_button.on_click is None
     assert len(backend.list_feeds()) == 1
 
-    other = SUGGESTED_FEEDS[5]
+    other = catalog_feed("arXiv · Segurança da computação (cs.CR)")
     fetcher.responses[other.url] = rss_bytes(
         "CISA", [("cisa-1", "Alerta de segurança", "Resumo do alerta")]
     )
@@ -1404,7 +1557,7 @@ def test_suggestions_show_network_error_and_duplicate_in_dialog(make_storage) ->
     _app, page, _storage, fetcher, backend = build_local(make_storage)
     dialog = open_suggestions(page)
 
-    failing = SUGGESTED_FEEDS[2]
+    failing = catalog_feed("NASA JPL · Notícias de engenharia espacial")
     fetcher.responses[failing.url] = FetchError("A fonte respondeu com erro HTTP 500.")
     click(suggestion_action(dialog, failing.url))
     assert page.dialog is dialog
@@ -1414,7 +1567,7 @@ def test_suggestions_show_network_error_and_duplicate_in_dialog(make_storage) ->
     assert still_available.content == "Adicionar"
     assert not still_available.disabled
 
-    duplicate = SUGGESTED_FEEDS[3]
+    duplicate = catalog_feed("arXiv · Ciências planetárias (astro-ph.EP)")
     fetcher.responses[duplicate.url] = rss_bytes(
         "NASA", [("nasa-1", "Notícia espacial", "Resumo")]
     )
@@ -1441,7 +1594,7 @@ def test_suggestions_close_without_adding_and_work_in_compact(make_storage) -> N
     RssApp(compact_page, compact_storage, compact_backend).mount()
     compact_dialog = open_suggestions(compact_page)
     assert has_text(compact_dialog, "Fontes sugeridas")
-    target = SUGGESTED_FEEDS[1]
+    target = catalog_feed("NASA · Image of the Day")
     compact_fetcher.responses[target.url] = rss_bytes(
         "NASA APOD", [("apod-1", "Galáxia distante", "Resumo")]
     )
@@ -1470,7 +1623,7 @@ def test_suggestions_use_server_quickadd_and_show_error(make_storage) -> None:
     click(find_button(dialog, "Conectar"))
     assert has_text(root(page), "Servidor FreshRSS")
 
-    target = SUGGESTED_FEEDS[0]
+    target = catalog_feed("AERO Magazine")
     dialog = open_suggestions(page)
     fake.quickadd_error = ServerError("O servidor recusou a assinatura da fonte.")
     click(suggestion_action(dialog, target.url))
