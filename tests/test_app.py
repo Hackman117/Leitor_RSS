@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -264,6 +265,18 @@ def suggestion_action(container: Any, url: str) -> Any:
     ]
     assert len(found) == 1, f"ação da sugestão {url!r}: encontradas {len(found)}"
     return found[0]
+
+
+def suggestion_actions(container: Any) -> dict[str, Any]:
+    actions: dict[str, Any] = {}
+    for c in walk(container):
+        if (
+            isinstance(c, (ft.FilledButton, ft.OutlinedButton, ft.TextButton))
+            and isinstance(c.data, str)
+            and c.data.startswith("suggestion-add:")
+        ):
+            actions[c.data.removeprefix("suggestion-add:")] = c
+    return actions
 
 
 class FakeServerClient:
@@ -894,6 +907,131 @@ def test_sidebar_groups_feeds_automatically_by_topic_and_collapses_with_click(ma
     assert has_clickable(view, f"nav:feed:{feed_aero.id}")
 
 
+def test_sidebar_collapsed_categories_persist_and_show_group_unread_totals(make_storage) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    feed_aero = add_rss(
+        backend,
+        fetcher,
+        catalog_feed("AERO Magazine").url,
+        "AERO Magazine",
+        [
+            ("aero-1", "Nota 1 de aviação", "Resumo"),
+            ("aero-2", "Nota 2 de aviação", "Resumo"),
+        ],
+    )
+    feed_economia = add_rss(
+        backend,
+        fetcher,
+        "https://meu-blog.example/rss",
+        "Boletim de Economia",
+        [("eco-1", "PIB cresce", "Resumo")],
+    )
+    feed_outras = add_rss(
+        backend,
+        fetcher,
+        "https://bairro.example/rss",
+        "Diário do bairro",
+        [("bairro-1", "Nota do bairro", "Resumo")],
+    )
+    RssApp(page, storage, backend).mount()
+    view = root(page)
+    assert storage.get_setting("collapsed_categories") is None
+    assert find_count(view, "category:Aviação") == "2"
+    assert find_count(view, "category:Economia") == "1"
+    assert find_count(view, "category:Outras fontes") == "1"
+
+    click(find_clickable(view, "nav:category:Aviação"))
+    assert json.loads(storage.get_setting("collapsed_categories") or "null") == ["Aviação"]
+
+    second_page = FakePage()
+    RssApp(second_page, storage, backend).mount()
+    second_view = root(second_page)
+    assert has_clickable(second_view, f"nav:feed:{feed_aero.id}") is False
+    assert has_clickable(second_view, f"nav:feed:{feed_economia.id}")
+    assert has_clickable(second_view, f"nav:feed:{feed_outras.id}")
+    assert find_count(second_view, "category:Aviação") == "2"
+
+    click(find_clickable(second_view, "nav:category:Aviação"))
+    assert json.loads(storage.get_setting("collapsed_categories") or "null") == []
+
+
+def test_sidebar_collapsed_categories_ignores_invalid_saved_settings(make_storage) -> None:
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    feed = add_rss(
+        backend,
+        fetcher,
+        catalog_feed("AERO Magazine").url,
+        "AERO Magazine",
+        [("aero-1", "Nota de aviação", "Resumo")],
+    )
+    for saved in ("not-json", '{"Aviação": true}', '["Aviação", 42]'):
+        storage.set_setting("collapsed_categories", saved)
+        page = FakePage()
+        RssApp(page, storage, backend).mount()
+        view = root(page)
+        expected_collapsed = saved == '["Aviação", 42]'
+        assert has_clickable(view, f"nav:feed:{feed.id}") is not expected_collapsed
+
+
+def test_sidebar_collapse_all_and_expand_all_categories(make_storage) -> None:
+    page = FakePage()
+    storage = make_storage()
+    fetcher = FakeFetcher()
+    backend = LocalBackend(storage, fetcher)
+    feed_aero = add_rss(
+        backend,
+        fetcher,
+        catalog_feed("AERO Magazine").url,
+        "AERO Magazine",
+        [("aero-1", "Nota de aviação", "Resumo")],
+    )
+    feed_economia = add_rss(
+        backend,
+        fetcher,
+        "https://meu-blog.example/rss",
+        "Boletim de Economia",
+        [("eco-1", "PIB cresce", "Resumo")],
+    )
+    feed_outras = add_rss(
+        backend,
+        fetcher,
+        "https://bairro.example/rss",
+        "Diário do bairro",
+        [("bairro-1", "Nota do bairro", "Resumo")],
+    )
+    RssApp(page, storage, backend).mount()
+    view = root(page)
+
+    click(find_button(view, "Recolher tudo"))
+    view = root(page)
+    for feed in (feed_aero, feed_economia, feed_outras):
+        assert has_clickable(view, f"nav:feed:{feed.id}") is False
+    assert has_clickable(view, "nav:category:Economia")
+    saved = json.loads(storage.get_setting("collapsed_categories") or "null")
+    assert saved == ["Aviação", "Economia", "Outras fontes"]
+    assert has_button(view, "Expandir tudo")
+    assert has_button(view, "Recolher tudo") is False
+
+    click(find_button(view, "Expandir tudo"))
+    view = root(page)
+    for feed in (feed_aero, feed_economia, feed_outras):
+        assert has_clickable(view, f"nav:feed:{feed.id}")
+    assert has_button(view, "Recolher tudo")
+    assert has_button(view, "Expandir tudo") is False
+    assert json.loads(storage.get_setting("collapsed_categories") or "null") == []
+
+    empty_page = FakePage()
+    empty_storage = make_storage("empty.sqlite")
+    RssApp(empty_page, empty_storage, LocalBackend(empty_storage, FakeFetcher())).mount()
+    assert has_button(root(empty_page), "Recolher tudo") is False
+    assert has_button(root(empty_page), "Expandir tudo") is False
+
+
 def test_compact_navigation_flow_and_resize(make_storage, rss_xml: bytes) -> None:
     page = FakePage(width=500)
     storage = make_storage()
@@ -1398,12 +1536,15 @@ def test_add_feed_dialog_lists_suggestions_without_adding_before_click(make_stor
     dialog = open_add_feed(page)
     assert has_text(dialog, "Fontes sugeridas")
     assert has_text(dialog, "Ou escolha uma fonte sugerida")
+    texts = all_texts(dialog)
+    text_set = set(texts)
+    actions = suggestion_actions(dialog)
     for suggestion in SUGGESTED_FEEDS:
-        assert has_text(dialog, suggestion.category.upper())
-        assert has_text(dialog, suggestion.title)
-        assert has_text(dialog, suggestion.description)
-        assert has_text(dialog, suggestion.url)
-        button = suggestion_action(dialog, suggestion.url)
+        assert suggestion.category.upper() in text_set
+        assert suggestion.title in text_set
+        assert suggestion.description in text_set
+        assert suggestion.url in text_set
+        button = actions[suggestion.url]
         if suggestion.url == existing.url:
             assert button.content == "Já adicionada"
             assert button.disabled is True
@@ -1413,7 +1554,7 @@ def test_add_feed_dialog_lists_suggestions_without_adding_before_click(make_stor
             assert not button.disabled
             assert button.on_click is not None
     for category in sorted({item.category for item in SUGGESTED_FEEDS}):
-        assert sum(text == category.upper() for text in all_texts(dialog)) == 1
+        assert sum(text == category.upper() for text in texts) == 1
     assert fetcher.calls == []
     assert [feed.url for feed in backend.list_feeds()] == [existing.url]
 
@@ -1474,17 +1615,20 @@ def test_suggestions_dialog_lists_catalog_without_adding_before_click(make_stora
     assert has_text(dialog, "Fontes sugeridas")
     assert has_text(dialog, "Catálogo opt-in")
     assert has_text(dialog, "Nada é assinado sem sua confirmação.")
+    texts = all_texts(dialog)
+    text_set = set(texts)
+    actions = suggestion_actions(dialog)
     for suggestion in SUGGESTED_FEEDS:
-        assert has_text(dialog, suggestion.category.upper())
-        assert has_text(dialog, suggestion.title)
-        assert has_text(dialog, suggestion.description)
-        assert has_text(dialog, suggestion.url)
-        button = suggestion_action(dialog, suggestion.url)
+        assert suggestion.category.upper() in text_set
+        assert suggestion.title in text_set
+        assert suggestion.description in text_set
+        assert suggestion.url in text_set
+        button = actions[suggestion.url]
         assert button.content == "Adicionar"
         assert not button.disabled
         assert button.on_click is not None
     for category in sorted({item.category for item in SUGGESTED_FEEDS}):
-        assert sum(text == category.upper() for text in all_texts(dialog)) == 1
+        assert sum(text == category.upper() for text in texts) == 1
     assert fetcher.calls == []
     assert backend.list_feeds() == []
     assert page.dialog is dialog
@@ -1507,14 +1651,15 @@ def test_suggestions_add_after_click_updates_dialog_sidebar_and_status(make_stor
     assert [(feed.title, feed.url) for feed in feeds] == [("AERO Magazine", target.url)]
     assert page.dialog is dialog
     assert has_text(dialog, "Fonte adicionada: AERO Magazine")
-    added_button = suggestion_action(dialog, target.url)
+    actions = suggestion_actions(dialog)
+    added_button = actions[target.url]
     assert added_button.content == "Já adicionada"
     assert added_button.disabled is True
     assert added_button.on_click is None
     for other in SUGGESTED_FEEDS:
         if other.url == target.url:
             continue
-        other_button = suggestion_action(dialog, other.url)
+        other_button = actions[other.url]
         assert other_button.content == "Adicionar"
         assert not other_button.disabled
         assert other_button.on_click is not None

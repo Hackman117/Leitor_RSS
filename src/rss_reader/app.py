@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Callable
 from itertools import groupby
@@ -45,6 +46,7 @@ NAV_ALL = "all"
 NAV_UNREAD = "unread"
 NAV_STARRED = "starred"
 NAV_FEED = "feed"
+COLLAPSED_CATEGORIES_KEY = "collapsed_categories"
 
 
 def estimate_reading_minutes(text: str) -> int:
@@ -129,6 +131,7 @@ class RssApp:
             ft.ThemeMode.LIGHT if saved_theme == "light" else ft.ThemeMode.DARK
         )
         self._palette = palette_for(self._page.theme_mode)
+        self._collapsed_categories = self._load_collapsed_categories()
         self._page.theme = ft.Theme(color_scheme_seed=ft.Colors.BLUE_GREY)
         self._page.padding = 0
         self._page.on_resize = self._on_resize
@@ -451,6 +454,7 @@ class RssApp:
         for category in ordered_categories:
             feeds = grouped[category]
             collapsed = category in self._collapsed_categories
+            unread_total = sum(self._counts.get(feed.id, 0) for feed in feeds)
             feed_controls.append(
                 ft.Container(
                     data=f"nav:category:{category}",
@@ -474,9 +478,11 @@ class RssApp:
                                 expand=True,
                             ),
                             ft.Text(
-                                str(len(feeds)),
+                                str(unread_total),
+                                data=f"count:category:{category}",
                                 size=10,
-                                color=palette.muted,
+                                color=palette.accent if unread_total > 0 else palette.muted,
+                                weight=ft.FontWeight.W_600,
                             ),
                         ],
                         spacing=2,
@@ -580,16 +586,39 @@ class RssApp:
                 shape=ft.RoundedRectangleBorder(radius=10),
             ),
         )
+        section_header_children: list[ft.Control] = [
+            ft.Text(
+                "FONTES",
+                size=11,
+                weight=ft.FontWeight.W_700,
+                color=palette.muted,
+            )
+        ]
+        if self._feeds:
+            all_collapsed = all(
+                category in self._collapsed_categories for category in ordered_categories
+            )
+            section_header_children.append(
+                ft.TextButton(
+                    content="Expandir tudo" if all_collapsed else "Recolher tudo",
+                    data="nav:toggle-all-categories",
+                    on_click=self._toggle_all_categories,
+                    style=ft.ButtonStyle(
+                        color=palette.accent,
+                        padding=ft.Padding.symmetric(horizontal=6, vertical=0),
+                    ),
+                )
+            )
         return ft.Container(
             content=ft.Column(
                 [
                     ft.Column([add_button, discover_button], spacing=6),
                     ft.Column(nav_rows, spacing=2),
-                    ft.Text(
-                        "FONTES",
-                        size=11,
-                        weight=ft.FontWeight.W_700,
-                        color=palette.muted,
+                    ft.Row(
+                        section_header_children,
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=4,
                     ),
                     ft.Column(feed_controls, spacing=2, scroll=ft.ScrollMode.AUTO, expand=True),
                 ],
@@ -1222,11 +1251,39 @@ class RssApp:
         )
         self._reload()
 
+    def _load_collapsed_categories(self) -> set[str]:
+        raw = self._storage.get_setting(COLLAPSED_CATEGORIES_KEY)
+        if raw is None:
+            return set()
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return set()
+        if not isinstance(parsed, list):
+            return set()
+        return {item for item in parsed if isinstance(item, str)}
+
+    def _persist_collapsed_categories(self) -> None:
+        self._storage.set_setting(
+            COLLAPSED_CATEGORIES_KEY,
+            json.dumps(sorted(self._collapsed_categories), ensure_ascii=False),
+        )
+
     def _toggle_category(self, category: str) -> None:
         if category in self._collapsed_categories:
             self._collapsed_categories.remove(category)
         else:
             self._collapsed_categories.add(category)
+        self._persist_collapsed_categories()
+        self._render()
+
+    def _toggle_all_categories(self, event: object = None) -> None:
+        categories = {categorize_feed(feed.title, feed.url) for feed in self._feeds}
+        if categories.issubset(self._collapsed_categories):
+            self._collapsed_categories.difference_update(categories)
+        else:
+            self._collapsed_categories.update(categories)
+        self._persist_collapsed_categories()
         self._render()
 
     def _select_feed(self, feed_id: str) -> None:
