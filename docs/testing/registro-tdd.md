@@ -120,12 +120,35 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 - Diálogo *Fontes sugeridas* aberto em janela real Flet 1.1.5 no Windows (1280×720, tema escuro) por launcher temporário fora do repositório com banco demo temporário; captura real salva em `docs/assets/captura-fontes-sugeridas.png`.
 - As URLs do catálogo não foram reverificadas por HTTP neste ciclo; a validação em modo servidor usa `FakeServerClient.quickadd` (incluindo erro), sem escrita em FreshRSS real.
 
+## Ciclo 6 - Catálogo 260 fontes/26 temas e agrupamento automático da sidebar
+
+### Red
+
+- Critério de aceite observável do catálogo: `SUGGESTED_FEEDS` com 260 fontes em 26 temas (Economia, Empresas, Saúde, Meio Ambiente, Direito, Esportes, Cultura e Internacional entre os novos), mínimo de 10 por tema, títulos/URLs únicos, URLs normalizadas, hosts distintos dentro de cada tema e temas ordenados.
+- Critério de aceite observável do agrupamento: `categorize_feed(title, url)` prioriza a URL normalizada no catálogo, depois palavras-chave sem acento em título+URL e por fim `Outras fontes`; a seção FONTES da sidebar mostra um cabeçalho clicável `nav:category:<Tema>` por tema (com seta e contagem), oculta os feeds do grupo recolhido e volta a mostrá-los ao clicar de novo, sem refetch.
+- `tests/test_suggestions.py` atualizado primeiro para 260/26/10 e para `categorize_feed`; a execução falhou por `assert 60 == 260` (catálogo ainda com 60 fontes) e depois por `ImportError: cannot import name 'FALLBACK_CATEGORY'` (função de categorização ainda ausente).
+- `tests/test_app.py::test_sidebar_groups_feeds_automatically_by_topic_and_collapses_with_click` escrito antes da UI e falhou por não encontrar os cabeçalhos `AVIAÇÃO`, `CIÊNCIA`, `ECONOMIA` e `OUTRAS FONTES` na árvore renderizada (sidebar ainda plana).
+
+### Green
+
+- `suggestions.py`: catálogo ampliado para 260 fontes em 26 temas (10 por tema) e adicionados `FALLBACK_CATEGORY`, `_CATEGORY_BY_URL`, `_CATEGORY_KEYWORDS` e `categorize_feed(title, url)`. Feeds novos validados por HTTP + `feedparser` durante a curadoria; candidatos com falha descartados e feeds legados do usuário preservados.
+- `app.py`: `_collapsed_categories` (estado de sessão), agrupamento de `self._feeds` via `categorize_feed`, ordenação alfabética com `Outras fontes` ao final, cabeçalho clicável `nav:category:<Tema>` com seta/contagem e `_toggle_category(category)` chamando apenas `_render()`. O diálogo *Fontes sugeridas* já agrupava os cartões por categoria e passou a exibir os 26 temas.
+- Nenhuma migração SQLite, dependência, persistência nova ou exclusão de cobertura foi adicionada.
+
+### Verificação
+
+- Foco: `tests/test_suggestions.py` (5 testes) e `tests/test_app.py::test_sidebar_groups_feeds_automatically_by_topic_and_collapses_with_click` verdes.
+- Suíte completa: **206 testes passando**, **100% de cobertura - 1361 statements, 354 branches, 0 faltando**, sem `pragma: no cover` nem redução de thresholds.
+- Janela real Flet 1.1.5 reaberta no Windows em 25/12/2026 com o banco local do usuário: a sidebar exibiu o grupo `AVIAÇÃO` com seta, contagem 3 e as fontes AERO Magazine, Aeroflap e Cavok Brasil; nenhuma credencial ou segredo foi exibida.
+- Validação HTTP dos 200 feeds novos foi feita por scripts temporários fora do repositório; não há revalidação automática na suíte.
+
 ## O que os testes de UI cobrem
 
 - **Desktop:** título da página, tema escuro padrão, selo "Modo local (sem servidor)" na barra de status, status "Pronto.", topbar sem o selo, `TextButton` "Atualizar"/"Configurações", `FilledButton` "Adicionar fonte", seção "FONTES", três painéis, estado vazio, contadores e ausência de botões de voltar.
 - **Largura e responsividade:** largura física convertida por DPR, `width` explícito da raiz, leitor limitado a 720 px, `page.width=None` tratado como desktop, breakpoint 900 px lógicos, redimensionamento preservando ou alternando o layout.
 - **Adicionar fonte:** URL inválida mantém o valor digitado e mostra erro; sucesso limpa o campo, cria a fonte, mostra status, contador e artigo; duplicata e erro de rede exibem mensagem.
-- **Fontes sugeridas:** catálogo válido/normalizado (19 fontes, 14 categorias, títulos e URLs únicos, descrições preenchidas); diálogo lista todos os cartões sem chamar rede/backend antes do clique; *Adicionar* chama o backend com a URL exata, atualiza status/sidebar/contadores, marca *Já adicionada* e mantém as demais disponíveis; fonte pré-cadastrada aparece como *Já adicionada*; erro de rede e duplicidade aparecem no diálogo e a lista é reconstruída; *Fechar* descarta sem assinar; funciona no compacto e no modo servidor via `quickadd`, incluindo erro remoto.
+- **Fontes sugeridas:** catálogo válido/normalizado (260 fontes, 26 temas, 10 por tema, títulos/URLs únicos, hosts distintos por tema, descrições preenchidas); diálogo lista todos os cartões agrupados por tema sem chamar rede/backend antes do clique; *Adicionar* chama o backend com a URL exata, atualiza status/sidebar/contadores, marca *Já adicionada* e mantém as demais disponíveis; fonte pré-cadastrada aparece como *Já adicionada*; erro de rede e duplicidade aparecem no diálogo e a lista é reconstruída; *Fechar* descarta sem assinar; funciona no compacto e no modo servidor via `quickadd`, incluindo erro remoto.
+- **Agrupamento da sidebar:** fontes do catálogo e externas são agrupadas automaticamente por tema via URL normalizada/palavras-chave/fallback; cabeçalhos aparecem uma vez, ordenados com `Outras fontes` ao final, e o clique recolhe/expande o grupo alternando a seta e ocultando ou exibindo os feeds.
 - **Seleção e detalhe:** clicar em fonte filtra artigos e marca seleção; clicar em artigo mostra título, fonte/data, temas, resumo, imagem HTTPS, botões de lido e abrir link; alternar lido/não lido atualiza status, subtítulos e contadores; artigo sem extras mostra "Sem temas"/"Sem resumo." e esconde link/imagem.
 - **Busca e filtros:** busca sem acentos em título/resumo/fonte/temas; "Somente não lidos" contextual em Favoritos e fonte; visão Favoritos; estado vazio.
 - **Favoritos:** estrela na lista e no detalhe alternam favorito, atualizam status, ícones, tooltip, texto "Favorito" e filtro; erro do servidor mantém estado e mostra mensagem; backend servidor recebe `edit_starred`.
@@ -141,7 +164,7 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 ## Limitações da validação
 
 - A validação automatizada da UI continua sendo pela árvore Flet com `FakePage` (sem host Flutter), porque `flet.testing` exige Flutter indisponível neste ambiente. Em 25/12/2026 a janela real Flet 1.1.5 foi aberta manualmente no Windows (1280×720 e 480×860 no compacto) e capturada, incluindo o diálogo *Fontes sugeridas* pelo launcher temporário; isso valida renderização desktop, não builds web/mobile nem jornada E2E automatizada na janela. Os SVGs antigos do README são ilustrações antigas com dados fictícios e não capturas reais.
-- O catálogo de fontes sugeridas é estático e suas URLs não foram reverificadas por HTTP neste ciclo; a adição/erro no modo servidor foi validada apenas com `FakeServerClient`, sem escrita real no FreshRSS.
+- O catálogo de fontes sugeridas é estático (260 fontes em 26 temas) e suas URLs não foram reverificadas por HTTP na suíte; a validação HTTP pontual de 25/12/2026 cobriu os feeds novos, mas feeds legados mantidos para compatibilidade (Yahoo Finance, Hoje no Mundo Militar) não responderam. O agrupamento/recolhimento da sidebar é apenas visual e de sessão; não há pastas manuais nem persistência do estado recolhido. A adição/erro no modo servidor foi validada apenas com `FakeServerClient`, sem escrita real no FreshRSS.
 - `flet-desktop==1.1.5` foi instalado só no `.venv` via `uv pip install` (não está no `pyproject.toml`); um `uv sync` pode removê-lo.
 
 ## Validação real somente leitura — 24/12/2026

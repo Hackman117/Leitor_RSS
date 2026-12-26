@@ -24,7 +24,7 @@ Leitor RSS/Atom **local-first** para desktop e mobile, feito em Python 3.13 com 
 ![Flet](https://img.shields.io/badge/Flet-1.1.5-02569b?style=flat-square)
 ![SQLite](https://img.shields.io/badge/SQLite-local-003b57?style=flat-square)
 ![FreshRSS](https://img.shields.io/badge/FreshRSS-API%20Google%20Reader-f97316?style=flat-square)
-![testes](https://img.shields.io/badge/testes-199%20passando-34d399?style=flat-square)
+![testes](https://img.shields.io/badge/testes-206%20passando-34d399?style=flat-square)
 ![cobertura](https://img.shields.io/badge/cobertura-100%25-22d3ee?style=flat-square)
 
 </div>
@@ -40,7 +40,7 @@ Leitor RSS/Atom **local-first** para desktop e mobile, feito em Python 3.13 com 
 | **Organização** | Fontes com contador de não lidos, visões *Todas as notícias*, *Não lidos* e *Favoritos*, busca e filtros |
 | **Leitura** | Lista central de cartões + painel de leitura com favorito, lido/não lido, abrir link, temas, imagem e resumo |
 | **Interface** | Shell escuro por padrão, tema claro opcional persistido, três painéis no desktop e fluxo empilhado no compacto |
-| **Qualidade** | 199 testes, gate de cobertura de 100% em statements, branches, functions e lines |
+| **Qualidade** | 206 testes, gate de cobertura de 100% em statements, branches, functions e lines |
 
 ---
 
@@ -99,7 +99,7 @@ O que o app **é hoje**, com limites reais:
 | Módulo | O que faz |
 |---|---|
 | **Adicionar fonte** | Valida a URL, baixa o feed, faz parsing com `feedparser`, cria a fonte e importa os artigos; erros aparecem em pt-BR no próprio diálogo |
-| **Fontes sugeridas** | Botão *Descobrir fontes* abre um catálogo local opt-in (19 fontes em 14 áreas); cada cartão mostra categoria, título, descrição e URL, e só assina a fonte após clicar em *Adicionar*; fontes já cadastradas aparecem como *Já adicionada* e erros ficam no diálogo |
+| **Fontes sugeridas** | Botão *Descobrir fontes* abre um catálogo local opt-in (260 fontes em 26 temas, 10 por tema), agrupado por tema; cada cartão mostra categoria, título, descrição e URL, e só assina a fonte após clicar em *Adicionar*; fontes já cadastradas aparecem como *Já adicionada* e erros ficam no diálogo |
 | **Todas as notícias** | Mostra todos os artigos carregados, com contador total de não lidos |
 | **Não lidos** | Filtra apenas artigos não lidos e mostra o total de não lidos |
 | **Favoritos** | Mostra artigos marcados com estrela; funciona como filtro exclusivo, com checkbox opcional *Somente não lidos* |
@@ -116,7 +116,7 @@ O que o app **é hoje**, com limites reais:
 | **Download seguro** | Bloqueia hosts privados/loopback/reservados, revalida redirecionamentos (máximo 3), timeout de 10 s, limite de 4 MiB e recusa tipos binários |
 | **Privacidade da senha** | A senha de API do FreshRSS é usada apenas em memória e nunca é gravada em SQLite, logs, testes ou documentação |
 
-Recursos que **não** existem hoje: tradução de artigos, "Ler depois", pastas temáticas, leitura do texto completo fora do feed, atualização automática em segundo plano, importação/exportação OPML e extensão de navegador.
+Recursos que **não** existem hoje: tradução de artigos, "Ler depois", pastas temáticas manuais/editáveis, leitura do texto completo fora do feed, atualização automática em segundo plano, importação/exportação OPML e extensão de navegador.
 
 ---
 
@@ -125,7 +125,7 @@ Recursos que **não** existem hoje: tradução de artigos, "Ler depois", pastas 
 A interface usa um shell de três painéis no desktop: **Fontes → Artigos → Leitura**.
 O tema escuro é o padrão; o tema claro fica disponível em *Configurações → Aparência*.
 
-As imagens abaixo são **capturas reais** da janela Flet 1.1.5 no Windows, feitas com um banco SQLite temporário de demonstração (3 fontes e 7 artigos fictícios), sem credenciais. Os arquivos ficam em [`docs/assets/`](docs/assets/).
+As imagens abaixo são **capturas reais** da janela Flet 1.1.5 no Windows, feitas com um banco SQLite temporário de demonstração (3 fontes e 7 artigos fictícios), sem credenciais. Os arquivos ficam em [`docs/assets/`](docs/assets/). As capturas de desktop foram feitas antes do agrupamento automático da barra lateral; a seção FONTES atual exibe cabeçalhos de tema recolhíveis.
 
 **Desktop em tema escuro (1280×720):**
 
@@ -160,9 +160,9 @@ Fica logo abaixo da barra superior:
 ### Barra lateral de fontes
 
 - **Adicionar fonte:** botão preenchido que abre o diálogo de cadastro de URL de feed.
-- **Descobrir fontes:** botão contornado que abre o diálogo *Fontes sugeridas*, com o catálogo local opt-in de 19 fontes; nada é assinado ao abrir o diálogo.
+- **Descobrir fontes:** botão contornado que abre o diálogo *Fontes sugeridas*, com o catálogo local opt-in de 260 fontes em 26 temas; nada é assinado ao abrir o diálogo.
 - **Navegação principal:** *Todas as notícias*, *Não lidos* e *Favoritos*, cada uma com contador à direita; a visão ativa fica destacada.
-- **Seção FONTES:** lista as fontes cadastradas com ícone de RSS, nome, contador de não lidos e botão de remover (com tooltip *Remover <nome>*). Sem fontes, mostra o texto de estado vazio.
+- **Seção FONTES:** agrupa automaticamente as fontes cadastradas por tema (catálogo de sugestões primeiro, palavras-chave no título/URL depois e *Outras fontes* como fallback). Cada grupo tem cabeçalho clicável com seta e contagem de fontes para recolher/expandir; dentro dele ficam as fontes com ícone de RSS, nome, contador de não lidos e botão de remover (com tooltip *Remover <nome>*). Sem fontes, mostra o texto de estado vazio. O estado recolhido/expandido vale para a sessão e não é persistido.
 - O layout se adapta ao redimensionamento: com largura lógica **≥ 900 px** os três painéis aparecem lado a lado; **abaixo de 900 px** entra o layout compacto.
 - A largura física reportada pelo Flet é convertida para pixels lógicos usando `device_pixel_ratio` da página.
 
@@ -235,7 +235,7 @@ flowchart TD
 | Fluxo | Quando usar | Caminho no app | Resultado |
 |---|---|---|---|
 | **Primeiro uso** | Ainda não há fontes | *Adicionar fonte* → informar URL → *Adicionar* | Fonte criada e artigos importados; a visão abre na fonte nova |
-| **Descobrir uma fonte** | Não sei a URL do feed ou quero explorar temas | *Descobrir fontes* → escolher um cartão → *Adicionar* | Catálogo local opt-in mostra 19 fontes; só a fonte clicada é assinada e passa a *Já adicionada* |
+| **Descobrir uma fonte** | Não sei a URL do feed ou quero explorar temas | *Descobrir fontes* → escolher um cartão → *Adicionar* | Catálogo local opt-in mostra 260 fontes em 26 temas; só a fonte clicada é assinada e passa a *Já adicionada* |
 | **Leitura diária** | Quero ver o que chegou | *Atualizar* → *Não lidos* → clicar em um cartão | Lista atualizada e artigo aberto no painel de leitura |
 | **Triagem rápida** | Quero limpar a fila | *Todas as notícias* → ler/marcar lidos → *Marcar tudo como lido* | Contadores de não lidos zerados na visão |
 | **Rever favoritos** | Quero reler o que guardei | *Favoritos* → marcar *Somente não lidos* se quiser | Lista apenas dos favoritos, com filtro opcional |
@@ -332,7 +332,9 @@ O `FreshRssClient` fala HTTP com a API Google Reader compatível do FreshRSS usa
 
 ### 🧭 Fontes sugeridas (catálogo opt-in)
 
-O catálogo fica em `src/rss_reader/suggestions.py` (`SuggestedFeed` + `SUGGESTED_FEEDS`, 19 fontes em 14 áreas). Abrir *Descobrir fontes* só renderiza a lista: nenhuma rede é acessada e nenhuma assinatura é feita. Clicar em *Adicionar* chama o `add_feed` do backend ativo (local ou FreshRSS), exibe a mensagem no diálogo, atualiza sidebar/listas/contadores, troca o botão daquela fonte para *Já adicionada* e mostra erros de rede, validação ou duplicidade no próprio diálogo. O catálogo não tem estado próprio, tabela nova nem configuração persistida; a fonte adicionada segue o fluxo normal de assinatura. As URLs e categorias foram curadas a partir de dados públicos de feeds (com o catálogo local do SOAA como referência) e não têm revalidação automática de disponibilidade.
+O catálogo fica em `src/rss_reader/suggestions.py` (`SuggestedFeed` + `SUGGESTED_FEEDS`, 260 fontes em 26 temas, 10 por tema, ordenadas por tema e com hosts distintos dentro de cada tema). Abrir *Descobrir fontes* só renderiza a lista agrupada por tema: nenhuma rede é acessada e nenhuma assinatura é feita. Clicar em *Adicionar* chama o `add_feed` do backend ativo (local ou FreshRSS), exibe a mensagem no diálogo, atualiza sidebar/listas/contadores, troca o botão daquela fonte para *Já adicionada* e mostra erros de rede, validação ou duplicidade no próprio diálogo. O catálogo não tem estado próprio, tabela nova nem configuração persistida; a fonte adicionada segue o fluxo normal de assinatura.
+
+A mesma `suggestions.py` expõe `categorize_feed(title, url)` para agrupar as fontes assinadas na barra lateral: primeiro procura a URL normalizada no catálogo; se não houver, classifica por palavras-chave sem acento em título + URL; por fim usa `Outras fontes`. As fontes novas do catálogo foram verificadas por HTTP + `feedparser` em 25/12/2026 (status 200 e pelo menos uma entrada) durante a curadoria; alguns feeds legados mantidos para compatibilidade com assinaturas existentes não responderam (por exemplo, Yahoo Finance e Hoje no Mundo Militar). Não há revalidação automática de disponibilidade.
 
 ### 💾 Persistência e migrações
 
@@ -362,7 +364,8 @@ Limitações conhecidas:
 - O bloqueio de rede privada depende da resolução DNS no momento da busca; proteção contra DNS rebinding não é tratada.
 - A validação de host do fetcher não se aplica ao modo servidor, que precisa alcançar a instância FreshRSS configurada pelo usuário (inclusive LAN/Tailscale); a exigência é HTTPS fora de loopback.
 - Não há refresh automático em segundo plano; a atualização é manual.
-- O catálogo de fontes sugeridas é estático (19 fontes em `suggestions.py`), não é atualizado por telemetria/curadoria remota e suas URLs não são revalidadas automaticamente.
+- O catálogo de fontes sugeridas é estático (260 fontes em `suggestions.py`), não é atualizado por telemetria/curadoria remota e suas URLs não são revalidadas automaticamente.
+- O agrupamento da barra lateral é automático e apenas visual (por tema): não há pastas manuais editáveis, renomeação ou persistência do estado recolhido/expandido entre sessões.
 - A data dos artigos é formatada em UTC no padrão `dd/mm/aaaa hh:mm UTC`.
 
 ---
@@ -375,9 +378,9 @@ uv run pytest
 
 O `pyproject.toml` configura `pytest-cov` com branch coverage e **falha abaixo de 100%**. Resultado mais recente (25/12/2026):
 
-- **199 testes passando**, incluindo **27 testes de UI**;
-- **100% statements (1301/1301), branches (338/338), functions e lines** em todos os módulos de `src/rss_reader`, sem exclusões nem `pragma: no cover`;
-- testes de UI exercitam cliques/submissões nos handlers reais e verificam o efeito visível na árvore Flet: layout desktop e compacto, largura lógica/DPR, tema persistente, busca, filtros, favoritos, leitura, fontes sugeridas, diálogos, erros e limites.
+- **206 testes passando**, incluindo **31 testes de UI**;
+- **100% statements (1361/1361), branches (354/354), functions e lines** em todos os módulos de `src/rss_reader`, sem exclusões nem `pragma: no cover`;
+- testes de UI exercitam cliques/submissões nos handlers reais e verificam o efeito visível na árvore Flet: layout desktop e compacto, largura lógica/DPR, tema persistente, busca, filtros, favoritos, leitura, fontes sugeridas, agrupamento automático/recolhimento da sidebar, diálogos, erros e limites.
 
 | Gate | Comando | Falha quando |
 |---|---|---|
@@ -431,8 +434,8 @@ leitor_rss/
 │       └── freshrss_backend.py  # adapta o cliente FreshRSS ao contrato ReaderBackend
 ├── tests/
 │   ├── conftest.py              # fixtures de XML RSS/Atom
-│   ├── test_app.py              # testes de UI com FakePage (27 testes)
-│   ├── test_suggestions.py      # catálogo de fontes sugeridas (2 testes)
+│   ├── test_app.py              # testes de UI com FakePage (31 testes)
+│   ├── test_suggestions.py      # catálogo e categorização automática (5 testes)
 │   ├── test_models.py
 │   ├── test_parser.py
 │   ├── test_fetcher.py
@@ -477,10 +480,10 @@ O tema escuro é o padrão do shell atual. O tema claro fica salvo em `app_setti
 O layout compacto (abaixo de 900 px lógicos) é coberto por testes de interação, mas o build mobile ainda não foi gerado nem validado. O código é um app Flet único.
 
 **Tem tradução, "Ler depois" ou pastas temáticas?**
-Não. Esses recursos aparecem em protótipos/backlog, mas não estão implementados e não são exibidos como se existissem.
+Não há tradução, "Ler depois" nem pastas temáticas editáveis/persistidas. A barra lateral agrupa as fontes automaticamente por tema e permite recolher/expandir cada grupo por clique, mas o usuário não edita nem renomeia grupos.
 
 **O que são fontes sugeridas?**
-É um catálogo local opt-in de 19 feeds em 14 áreas, aberto pelo botão *Descobrir fontes* na barra lateral. Abrir o diálogo não consulta a rede nem assina nada; só a fonte em que você clicar em *Adicionar* é cadastrada, pelo mesmo `add_feed` do modo local ou do FreshRSS. Fontes já cadastradas aparecem como *Já adicionada*, e erros ficam visíveis no diálogo. O catálogo é estático e não há verificação automática de disponibilidade das URLs.
+É um catálogo local opt-in de 260 feeds em 26 temas (10 por tema), aberto pelo botão *Descobrir fontes* na barra lateral, e a mesma classificação alimenta o agrupamento automático da seção FONTES. Abrir o diálogo não consulta a rede nem assina nada; só a fonte em que você clicar em *Adicionar* é cadastrada, pelo mesmo `add_feed` do modo local ou do FreshRSS. Fontes já cadastradas aparecem como *Já adicionada*, e erros ficam visíveis no diálogo. O catálogo é estático e não há verificação automática de disponibilidade das URLs.
 
 **Tem atualização automática?**
 Não. **Atualizar** é manual; não há refresh em segundo plano.
@@ -512,7 +515,8 @@ A senha de API do FreshRSS nunca é persistida; as únicas configurações salva
 - [x] Marcar lido/não lido, favoritar, marcar tudo como lido e abrir link.
 - [x] Integração FreshRSS pela API Google Reader (com senha só em memória).
 - [x] Tema escuro padrão e tema claro persistido entre sessões.
-- [x] Catálogo opt-in de fontes sugeridas (*Descobrir fontes*) com 19 fontes, adição só após clique, estado *Já adicionada* e erros no diálogo.
+- [x] Catálogo opt-in de fontes sugeridas (*Descobrir fontes*) com 260 fontes em 26 temas, adição só após clique, estado *Já adicionada* e erros no diálogo.
+- [x] Agrupamento automático das fontes assinadas por tema na barra lateral, com cabeçalhos recolhíveis por clique.
 - [x] Redesenho da interface com topbar, barra de status, sidebar, cartões e leitor; capturas reais em `docs/assets/`.
 - [x] Suíte com 100% de cobertura em statements, branches, functions e lines.
 
