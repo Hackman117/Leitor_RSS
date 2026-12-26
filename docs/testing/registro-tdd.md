@@ -142,13 +142,36 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 - Janela real Flet 1.1.5 reaberta no Windows em 25/12/2026 com o banco local do usuário: a sidebar exibiu o grupo `AVIAÇÃO` com seta, contagem 3 e as fontes AERO Magazine, Aeroflap e Cavok Brasil; nenhuma credencial ou segredo foi exibida.
 - Validação HTTP dos 200 feeds novos foi feita por scripts temporários fora do repositório; não há revalidação automática na suíte.
 
+## Ciclo 7 - Recolhimento persistido, não lidos por tema e recolher/expandir tudo
+
+### Red
+
+- Critérios de aceite observáveis:
+  - cada cabeçalho de tema na sidebar exibe o total de não lidos do grupo em `data="count:category:<Tema>"` (soma dos contadores das fontes do grupo), em vez da quantidade de fontes;
+  - recolher/expandir um grupo persiste a lista de temas recolhidos em `app_settings` (`collapsed_categories`, JSON) e a restaura em um novo `mount()`;
+  - valores ausentes, JSON inválido, não-lista ou itens não-string são ignorados (apenas strings válidas recolhem o grupo);
+  - quando há fontes, o cabeçalho da seção FONTES mostra *Recolher tudo* (recolhe todos os temas atuais) ou *Expandir tudo* (quando todos já estão recolhidos), alternando o rótulo conforme o estado; sem fontes, nenhum dos dois aparece; a ação também persiste e re-renderiza.
+- `tests/test_app.py::test_sidebar_collapsed_categories_persist_and_show_group_unread_totals`, `::test_sidebar_collapsed_categories_ignores_invalid_saved_settings` e `::test_sidebar_collapse_all_and_expand_all_categories` foram escritos antes da UI e falharam pelos motivos esperados: contador `category:Aviação` ausente, persistência não aplicada e botão *Recolher tudo* ausente.
+
+### Green
+
+- `app.py`: `import json` e `COLLAPSED_CATEGORIES_KEY = "collapsed_categories"`; `_load_collapsed_categories()` lê e valida o JSON de `app_settings` (usado em `mount()`); `_persist_collapsed_categories()` grava a lista ordenada em JSON; `_toggle_category()` persiste antes de `_render()`; `_toggle_all_categories()` recolhe todos os temas atuais se não estiverem todos recolhidos, senão expande, persiste e re-renderiza.
+- Cabeçalho de cada grupo passa a mostrar `sum(self._counts.get(feed.id, 0) for feed in feeds)` em `data=f"count:category:{category}"`; o cabeçalho de FONTES vira `ft.Row` com `ft.TextButton` `data="nav:toggle-all-categories"`, rótulo *Expandir tudo* se todos os temas estão recolhidos ou *Recolher tudo* caso contrário, exibido apenas quando `self._feeds` não está vazio.
+- Nenhuma migração SQLite, dependência ou exclusão de cobertura foi adicionada; a persistência usa a tabela `app_settings` existente.
+- Testes com o catálogo de 260 sugestões foram otimizados para coletar a árvore uma vez (`all_texts`/`suggestion_actions`) em vez de repetir `walk` dentro de loops, mantendo as mesmas asserções de interação e efeito visível.
+
+### Verificação
+
+- Foco: os três testes novos e os testes de agrupamento/recolhimento da sidebar verdes; `tests/test_app.py` completo com 34 testes verde rapidamente.
+- Suíte completa: **209 testes passando**, **100% de cobertura - 1390 statements, 362 branches, 0 faltando**, sem `pragma: no cover` nem redução de thresholds.
+
 ## O que os testes de UI cobrem
 
 - **Desktop:** título da página, tema escuro padrão, selo "Modo local (sem servidor)" na barra de status, status "Pronto.", topbar sem o selo, `TextButton` "Atualizar"/"Configurações", `FilledButton` "Adicionar fonte", seção "FONTES", três painéis, estado vazio, contadores e ausência de botões de voltar.
 - **Largura e responsividade:** largura física convertida por DPR, `width` explícito da raiz, leitor limitado a 720 px, `page.width=None` tratado como desktop, breakpoint 900 px lógicos, redimensionamento preservando ou alternando o layout.
 - **Adicionar fonte:** URL inválida mantém o valor digitado e mostra erro; sucesso limpa o campo, cria a fonte, mostra status, contador e artigo; duplicata e erro de rede exibem mensagem.
 - **Fontes sugeridas:** catálogo válido/normalizado (260 fontes, 26 temas, 10 por tema, títulos/URLs únicos, hosts distintos por tema, descrições preenchidas); diálogo lista todos os cartões agrupados por tema sem chamar rede/backend antes do clique; *Adicionar* chama o backend com a URL exata, atualiza status/sidebar/contadores, marca *Já adicionada* e mantém as demais disponíveis; fonte pré-cadastrada aparece como *Já adicionada*; erro de rede e duplicidade aparecem no diálogo e a lista é reconstruída; *Fechar* descarta sem assinar; funciona no compacto e no modo servidor via `quickadd`, incluindo erro remoto.
-- **Agrupamento da sidebar:** fontes do catálogo e externas são agrupadas automaticamente por tema via URL normalizada/palavras-chave/fallback; cabeçalhos aparecem uma vez, ordenados com `Outras fontes` ao final, e o clique recolhe/expande o grupo alternando a seta e ocultando ou exibindo os feeds.
+- **Agrupamento da sidebar:** fontes do catálogo e externas são agrupadas automaticamente por tema via URL normalizada/palavras-chave/fallback; cabeçalhos aparecem uma vez, ordenados com `Outras fontes` ao final, e o clique recolhe/expande o grupo alternando a seta e ocultando ou exibindo os feeds. O cabeçalho mostra o total de não lidos do tema (`count:category:<Tema>`), o estado recolhido é persistido em `collapsed_categories` e restaurado em nova sessão, valores inválidos são ignorados e *Recolher tudo*/*Expandir tudo* alterna todos os temas (persistindo e alternando o rótulo), sem aparecer quando não há fontes.
 - **Seleção e detalhe:** clicar em fonte filtra artigos e marca seleção; clicar em artigo mostra título, fonte/data, temas, resumo, imagem HTTPS, botões de lido e abrir link; alternar lido/não lido atualiza status, subtítulos e contadores; artigo sem extras mostra "Sem temas"/"Sem resumo." e esconde link/imagem.
 - **Busca e filtros:** busca sem acentos em título/resumo/fonte/temas; "Somente não lidos" contextual em Favoritos e fonte; visão Favoritos; estado vazio.
 - **Favoritos:** estrela na lista e no detalhe alternam favorito, atualizam status, ícones, tooltip, texto "Favorito" e filtro; erro do servidor mantém estado e mostra mensagem; backend servidor recebe `edit_starred`.
@@ -164,7 +187,7 @@ Exit code 0 (conferido via `cmd /c "uv run pytest -q 2>nul & echo EXIT=%ERRORLEV
 ## Limitações da validação
 
 - A validação automatizada da UI continua sendo pela árvore Flet com `FakePage` (sem host Flutter), porque `flet.testing` exige Flutter indisponível neste ambiente. Em 25/12/2026 a janela real Flet 1.1.5 foi aberta manualmente no Windows (1280×720 e 480×860 no compacto) e capturada, incluindo o diálogo *Fontes sugeridas* pelo launcher temporário; isso valida renderização desktop, não builds web/mobile nem jornada E2E automatizada na janela. Os SVGs antigos do README são ilustrações antigas com dados fictícios e não capturas reais.
-- O catálogo de fontes sugeridas é estático (260 fontes em 26 temas) e suas URLs não foram reverificadas por HTTP na suíte; a validação HTTP pontual de 25/12/2026 cobriu os feeds novos, mas feeds legados mantidos para compatibilidade (Yahoo Finance, Hoje no Mundo Militar) não responderam. O agrupamento/recolhimento da sidebar é apenas visual e de sessão; não há pastas manuais nem persistência do estado recolhido. A adição/erro no modo servidor foi validada apenas com `FakeServerClient`, sem escrita real no FreshRSS.
+- O catálogo de fontes sugeridas é estático (260 fontes em 26 temas) e suas URLs não foram reverificadas por HTTP na suíte; a validação HTTP pontual de 25/12/2026 cobriu os feeds novos, mas feeds legados mantidos para compatibilidade (Yahoo Finance, Hoje no Mundo Militar) não responderam. O agrupamento da sidebar não tem pastas manuais editáveis nem renomeação; o estado recolhido por tema é persistido apenas como preferência local em `app_settings` (`collapsed_categories`) e restaurado em nova sessão. A adição/erro no modo servidor foi validada apenas com `FakeServerClient`, sem escrita real no FreshRSS.
 - `flet-desktop==1.1.5` foi instalado só no `.venv` via `uv pip install` (não está no `pyproject.toml`); um `uv sync` pode removê-lo.
 
 ## Validação real somente leitura — 24/12/2026

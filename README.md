@@ -24,7 +24,7 @@ Leitor RSS/Atom **local-first** para desktop e mobile, feito em Python 3.13 com 
 ![Flet](https://img.shields.io/badge/Flet-1.1.5-02569b?style=flat-square)
 ![SQLite](https://img.shields.io/badge/SQLite-local-003b57?style=flat-square)
 ![FreshRSS](https://img.shields.io/badge/FreshRSS-API%20Google%20Reader-f97316?style=flat-square)
-![testes](https://img.shields.io/badge/testes-206%20passando-34d399?style=flat-square)
+![testes](https://img.shields.io/badge/testes-209%20passando-34d399?style=flat-square)
 ![cobertura](https://img.shields.io/badge/cobertura-100%25-22d3ee?style=flat-square)
 
 </div>
@@ -40,7 +40,7 @@ Leitor RSS/Atom **local-first** para desktop e mobile, feito em Python 3.13 com 
 | **Organização** | Fontes com contador de não lidos, visões *Todas as notícias*, *Não lidos* e *Favoritos*, busca e filtros |
 | **Leitura** | Lista central de cartões + painel de leitura com favorito, lido/não lido, abrir link, temas, imagem e resumo |
 | **Interface** | Shell escuro por padrão, tema claro opcional persistido, três painéis no desktop e fluxo empilhado no compacto |
-| **Qualidade** | 206 testes, gate de cobertura de 100% em statements, branches, functions e lines |
+| **Qualidade** | 209 testes, gate de cobertura de 100% em statements, branches, functions e lines |
 
 ---
 
@@ -103,7 +103,7 @@ O que o app **é hoje**, com limites reais:
 | **Todas as notícias** | Mostra todos os artigos carregados, com contador total de não lidos |
 | **Não lidos** | Filtra apenas artigos não lidos e mostra o total de não lidos |
 | **Favoritos** | Mostra artigos marcados com estrela; funciona como filtro exclusivo, com checkbox opcional *Somente não lidos* |
-| **Fontes** | Lista as fontes cadastradas com contador de não lidos por fonte e botão de remover; clicar em uma fonte abre os artigos dela |
+| **Fontes** | Agrupa as fontes cadastradas por tema na barra lateral, mostra não lidos por tema e por fonte, permite recolher/expandir cada grupo ou todos de uma vez (estado persistido em `app_settings`) e remover fontes; clicar em uma fonte abre os artigos dela |
 | **Busca** | Busca sem distinção de acentos em título, resumo, fonte e temas; combina com as visões e filtros |
 | **Filtro de não lidos** | Checkbox contextual *Somente não lidos* aparece nas visões Favoritos e fonte |
 | **Cartões** | Ponto indicador de não lido, nome da fonte, título, resumo, data, estado de leitura, imagem HTTPS opcional e estrela de favorito |
@@ -162,7 +162,7 @@ Fica logo abaixo da barra superior:
 - **Adicionar fonte:** botão preenchido que abre o diálogo de cadastro de URL de feed.
 - **Descobrir fontes:** botão contornado que abre o diálogo *Fontes sugeridas*, com o catálogo local opt-in de 260 fontes em 26 temas; nada é assinado ao abrir o diálogo.
 - **Navegação principal:** *Todas as notícias*, *Não lidos* e *Favoritos*, cada uma com contador à direita; a visão ativa fica destacada.
-- **Seção FONTES:** agrupa automaticamente as fontes cadastradas por tema (catálogo de sugestões primeiro, palavras-chave no título/URL depois e *Outras fontes* como fallback). Cada grupo tem cabeçalho clicável com seta e contagem de fontes para recolher/expandir; dentro dele ficam as fontes com ícone de RSS, nome, contador de não lidos e botão de remover (com tooltip *Remover <nome>*). Sem fontes, mostra o texto de estado vazio. O estado recolhido/expandido vale para a sessão e não é persistido.
+- **Seção FONTES:** agrupa automaticamente as fontes cadastradas por tema (catálogo de sugestões primeiro, palavras-chave no título/URL depois e *Outras fontes* como fallback). Cada grupo tem cabeçalho clicável com seta e contador de **não lidos do tema** para recolher/expandir; dentro dele ficam as fontes com ícone de RSS, nome, contador de não lidos e botão de remover (com tooltip *Remover <nome>*). Quando há fontes, o cabeçalho da seção exibe o botão *Recolher tudo*/*Expandir tudo*. Sem fontes, mostra o texto de estado vazio. O estado recolhido/expandido é persistido em `app_settings` (`collapsed_categories`) e restaurado ao reabrir o app; valores inválidos são ignorados.
 - O layout se adapta ao redimensionamento: com largura lógica **≥ 900 px** os três painéis aparecem lado a lado; **abaixo de 900 px** entra o layout compacto.
 - A largura física reportada pelo Flet é convertida para pixels lógicos usando `device_pixel_ratio` da página.
 
@@ -344,7 +344,7 @@ A mesma `suggestions.py` expõe `categorize_feed(title, url)` para agrupar as fo
   - **v1:** tabelas `feeds`, `articles` (com `UNIQUE(feed_id, guid)` e `read` restrito a 0/1) e `app_settings`;
   - **v2:** colunas `categories` (JSON) e `image_url` em `articles`, preservando dados existentes;
   - **v3:** coluna `starred` (0/1, padrão 0) em `articles`, preservando dados e o estado de leitura existente.
-- `app_settings` guarda `theme_mode`, `server_url` e `server_username`; nunca guarda senha.
+- `app_settings` guarda `theme_mode`, `server_url`, `server_username` e `collapsed_categories` (lista JSON de temas recolhidos na barra lateral); nunca guarda senha.
 
 ### 🔒 Segurança e limites
 
@@ -365,7 +365,7 @@ Limitações conhecidas:
 - A validação de host do fetcher não se aplica ao modo servidor, que precisa alcançar a instância FreshRSS configurada pelo usuário (inclusive LAN/Tailscale); a exigência é HTTPS fora de loopback.
 - Não há refresh automático em segundo plano; a atualização é manual.
 - O catálogo de fontes sugeridas é estático (260 fontes em `suggestions.py`), não é atualizado por telemetria/curadoria remota e suas URLs não são revalidadas automaticamente.
-- O agrupamento da barra lateral é automático e apenas visual (por tema): não há pastas manuais editáveis, renomeação ou persistência do estado recolhido/expandido entre sessões.
+- O agrupamento da barra lateral é automático e apenas visual (por tema): não há pastas manuais editáveis nem renomeação; o estado recolhido/expandido é apenas uma preferência local de interface persistida em `app_settings` (`collapsed_categories`).
 - A data dos artigos é formatada em UTC no padrão `dd/mm/aaaa hh:mm UTC`.
 
 ---
@@ -378,9 +378,9 @@ uv run pytest
 
 O `pyproject.toml` configura `pytest-cov` com branch coverage e **falha abaixo de 100%**. Resultado mais recente (25/12/2026):
 
-- **206 testes passando**, incluindo **31 testes de UI**;
-- **100% statements (1361/1361), branches (354/354), functions e lines** em todos os módulos de `src/rss_reader`, sem exclusões nem `pragma: no cover`;
-- testes de UI exercitam cliques/submissões nos handlers reais e verificam o efeito visível na árvore Flet: layout desktop e compacto, largura lógica/DPR, tema persistente, busca, filtros, favoritos, leitura, fontes sugeridas, agrupamento automático/recolhimento da sidebar, diálogos, erros e limites.
+- **209 testes passando**, incluindo **34 testes de UI**;
+- **100% statements (1390/1390), branches (362/362), functions e lines** em todos os módulos de `src/rss_reader`, sem exclusões nem `pragma: no cover`;
+- testes de UI exercitam cliques/submissões nos handlers reais e verificam o efeito visível na árvore Flet: layout desktop e compacto, largura lógica/DPR, tema persistente, busca, filtros, favoritos, leitura, fontes sugeridas, agrupamento automático/recolhimento persistido da sidebar com não lidos por tema e *Recolher tudo*/*Expandir tudo*, diálogos, erros e limites.
 
 | Gate | Comando | Falha quando |
 |---|---|---|
@@ -480,7 +480,7 @@ O tema escuro é o padrão do shell atual. O tema claro fica salvo em `app_setti
 O layout compacto (abaixo de 900 px lógicos) é coberto por testes de interação, mas o build mobile ainda não foi gerado nem validado. O código é um app Flet único.
 
 **Tem tradução, "Ler depois" ou pastas temáticas?**
-Não há tradução, "Ler depois" nem pastas temáticas editáveis/persistidas. A barra lateral agrupa as fontes automaticamente por tema e permite recolher/expandir cada grupo por clique, mas o usuário não edita nem renomeia grupos.
+Não há tradução, "Ler depois" nem pastas temáticas editáveis. A barra lateral agrupa as fontes automaticamente por tema, mostra os não lidos por grupo e permite recolher/expandir cada grupo ou todos de uma vez; o estado recolhido é lembrado entre sessões, mas o usuário não edita nem renomeia grupos.
 
 **O que são fontes sugeridas?**
 É um catálogo local opt-in de 260 feeds em 26 temas (10 por tema), aberto pelo botão *Descobrir fontes* na barra lateral, e a mesma classificação alimenta o agrupamento automático da seção FONTES. Abrir o diálogo não consulta a rede nem assina nada; só a fonte em que você clicar em *Adicionar* é cadastrada, pelo mesmo `add_feed` do modo local ou do FreshRSS. Fontes já cadastradas aparecem como *Já adicionada*, e erros ficam visíveis no diálogo. O catálogo é estático e não há verificação automática de disponibilidade das URLs.
@@ -500,7 +500,7 @@ O mesmo código Flet pode ser empacotado/servido pelo Flet CLI. Neste ambiente, 
 
 **Local-first, sem telemetria.** Os dados de leitura, fontes, temas, imagens e favoritos ficam no SQLite do app. No modo servidor, o app só conversa com a URL do FreshRSS informada por você, usando HTTPS fora de loopback.
 
-A senha de API do FreshRSS nunca é persistida; as únicas configurações salvas são `theme_mode`, `server_url` e `server_username`. O `HttpFetcher` bloqueia endereços privados, loopback, link-local, reservados e multicast, revalida cada redirecionamento e limita tempo/tamanho das respostas.
+A senha de API do FreshRSS nunca é persistida; as únicas configurações salvas são `theme_mode`, `server_url`, `server_username` e `collapsed_categories`. O `HttpFetcher` bloqueia endereços privados, loopback, link-local, reservados e multicast, revalida cada redirecionamento e limita tempo/tamanho das respostas.
 
 ---
 
@@ -516,7 +516,7 @@ A senha de API do FreshRSS nunca é persistida; as únicas configurações salva
 - [x] Integração FreshRSS pela API Google Reader (com senha só em memória).
 - [x] Tema escuro padrão e tema claro persistido entre sessões.
 - [x] Catálogo opt-in de fontes sugeridas (*Descobrir fontes*) com 260 fontes em 26 temas, adição só após clique, estado *Já adicionada* e erros no diálogo.
-- [x] Agrupamento automático das fontes assinadas por tema na barra lateral, com cabeçalhos recolhíveis por clique.
+- [x] Agrupamento automático das fontes assinadas por tema na barra lateral, com cabeçalhos recolhíveis por clique, não lidos por tema, botão *Recolher tudo*/*Expandir tudo* e estado recolhido persistido entre sessões.
 - [x] Redesenho da interface com topbar, barra de status, sidebar, cartões e leitor; capturas reais em `docs/assets/`.
 - [x] Suíte com 100% de cobertura em statements, branches, functions e lines.
 

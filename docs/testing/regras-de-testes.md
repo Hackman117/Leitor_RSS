@@ -42,7 +42,7 @@ Não basta testar que o componente renderiza, que um botão existe ou que um han
 - **Persistência:** `tests/test_storage.py` com SQLite em diretório temporário (`tmp_path`): criação do zero (v3), migração v1→v3 e v2→v3 preservando dados/categorias/imagem/leitura, constraints, CRUD, favoritos, contadores, filtros e configurações.
 - **Rede:** `tests/test_fetcher.py` com `httpx.MockTransport` e resolver injetável: sucesso, streaming, limite de bytes, timeout, erros HTTP, redirects e bloqueio de hosts privados.
 - **Contrato do servidor:** `tests/test_freshrss_client.py` e `tests/test_freshrss_backend.py` com `MockTransport`/cliente falso: login, token, cada endpoint, tag `starred`, mapeamento de erros, parsing de itens, cache, adicionar/remover/marcar lido/favoritar/marcar tudo, filtros e preservação de estado em falha.
-- **UI/integração de tela:** `tests/test_app.py` com `FakePage`, `FakeFetcher`, `FakeServerClient` e `ClientFactory`: fluxos completos desktop e compacto, barra superior com ações rotuladas/ícones, selo de modo na barra de status, sidebar/cartões/leitor, largura lógica/DPR e breakpoint 900, resize, busca/filtros, adicionar/remover, **fontes sugeridas (catálogo opt-in, sem chamadas antes do clique, adição local/servidor, *Já adicionada*, erro de rede/duplicidade e fechamento)**, refresh, lidos, favoritos (cartão/detalhe/erro), servidor (Configurações, sucesso, validação, autenticação, reconexão, troca para local), tema escuro padrão com persistência/restauração/valor inválido, abrir link e persistência sem senha.
+- **UI/integração de tela:** `tests/test_app.py` com `FakePage`, `FakeFetcher`, `FakeServerClient` e `ClientFactory`: fluxos completos desktop e compacto, barra superior com ações rotuladas/ícones, selo de modo na barra de status, sidebar/cartões/leitor, largura lógica/DPR e breakpoint 900, resize, busca/filtros, adicionar/remover, **fontes sugeridas (catálogo opt-in, sem chamadas antes do clique, adição local/servidor, *Já adicionada*, erro de rede/duplicidade e fechamento)**, **sidebar agrupada por tema com não lidos por grupo, recolhimento persistido em `collapsed_categories` (incluindo valores inválidos) e *Recolher tudo*/*Expandir tudo***, refresh, lidos, favoritos (cartão/detalhe/erro), servidor (Configurações, sucesso, validação, autenticação, reconexão, troca para local), tema escuro padrão com persistência/restauração/valor inválido, abrir link e persistência sem senha.
 - **Catálogo local:** `tests/test_suggestions.py` valida `SuggestedFeed`/`SUGGESTED_FEEDS` (260 fontes em 26 temas, mínimo de 10 por tema, URLs normalizadas por `normalize_feed_url`, títulos/descrições preenchidos, sem duplicatas e hosts distintos por tema) e `categorize_feed` (catálogo → palavras-chave → `Outras fontes`).
 - **Entrypoints:** `tests/test_entrypoints.py`: `run`, `python -m rss_reader`, `main(page)` e `build_default_storage` com `LEITOR_RSS_DB` e `~/.leitor_rss/rss.sqlite`.
 
@@ -76,6 +76,30 @@ Não basta testar que o componente renderiza, que um botão existe ou que um han
 | 25/12/2026 | Redesenho da interface (shell escuro, topbar com ações rotuladas, selo na barra de status, sidebar com `FilledButton`/FONTES, cartões e leitor), tema escuro padrão, largura lógica/DPR e breakpoint 900 | `test_app.py` (21) e demais suítes | Red confirmado com 7 falhas de UI esperadas antes do ajuste visual; 21 testes de UI e suíte completa verdes. Resultado: **191 testes, 100% (1257 statements, 334 branches, 0 faltando)**. Capturas reais da janela Flet 1.1.5 no Windows (tema escuro, tema claro e compacto 480×860) salvas em `docs/assets/` com banco demo temporário; SVGs antigos declarados como ilustrações antigas. |
 | 25/12/2026 | Catálogo opt-in de fontes sugeridas (*Descobrir fontes*): 19 fontes em 14 áreas, adição só após clique via backend local/FreshRSS, *Já adicionada*, erros no diálogo e fechamento sem assinatura | `test_suggestions.py` (2), `test_app.py` (6 novos; 27 de UI) e demais suítes | Red confirmado por `ModuleNotFoundError: rss_reader.suggestions` (módulo novo); após criar só o catálogo, os 6 testes de UI falharam por `botão 'Descobrir fontes': encontrados 0`. Resultado: **199 testes, 100% (1301 statements, 338 branches, 0 faltando)**. Captura real do diálogo em janela Flet 1.1.5 (1280×720, tema escuro) em `docs/assets/captura-fontes-sugeridas.png`; URLs não reverificadas por HTTP neste ciclo. |
 | 25/12/2026 | Catálogo ampliado para 260 fontes em 26 temas (10 por tema, hosts distintos) e agrupamento automático da sidebar por tema via catálogo/palavras-chave/`Outras fontes`, com grupos recolhíveis por clique | `test_suggestions.py` (5), `test_app.py` (31, incluindo o teste de agrupamento/recolhimento) e demais suítes | Red confirmado por `assert 60 == 260`, `ImportError: FALLBACK_CATEGORY` e ausência dos cabeçalhos de tema na sidebar. Feeds novos sondados por HTTP + `feedparser` fora da suíte; resultado: **206 testes, 100% (1361 statements, 354 branches, 0 faltando)**. Janela Flet 1.1.5 reaberta com o banco local exibiu `AVIAÇÃO` com 3 fontes; estado recolhido não é persistido. |
+| 25/12/2026 | Recolhimento persistido em `app_settings` (`collapsed_categories`), não lidos por tema no cabeçalho do grupo e botão *Recolher tudo*/*Expandir tudo* | `test_app.py` (3 novos; 34 no total) e demais suítes | Red confirmado pela ausência do contador `category:Aviação`, da persistência em `collapsed_categories` e do botão *Recolher tudo*. Após implementação, testes novos verdes e suíte completa: **209 testes, 100% (1390 statements, 362 branches, 0 faltando)**. Testes do diálogo de 260 sugestões otimizados para coletar a árvore uma vez sem reduzir asserções. Janela real precisa ser reaberta após o ciclo para validação visual. |
+
+## Matriz de cobertura - 25/12/2026 (recolhimento persistido, não lidos por tema e recolher/expandir tudo)
+
+Comando: `uv run pytest` (gate padrão).
+
+| Arquivo | Statements | Branches | Faltando | Cobertura |
+|---|---:|---:|---:|---:|
+| `src/rss_reader/__init__.py` | 1 | 0 | 0 | 100% |
+| `src/rss_reader/__main__.py` | 2 | 0 | 0 | 100% |
+| `src/rss_reader/app.py` | 535 | 92 | 0 | 100% |
+| `src/rss_reader/errors.py` | 8 | 0 | 0 | 100% |
+| `src/rss_reader/fetcher.py` | 87 | 22 | 0 | 100% |
+| `src/rss_reader/freshrss_backend.py` | 87 | 24 | 0 | 100% |
+| `src/rss_reader/freshrss_client.py` | 238 | 110 | 0 | 100% |
+| `src/rss_reader/local_backend.py` | 85 | 24 | 0 | 100% |
+| `src/rss_reader/models.py` | 127 | 42 | 0 | 100% |
+| `src/rss_reader/parser.py` | 43 | 24 | 0 | 100% |
+| `src/rss_reader/storage.py` | 120 | 18 | 0 | 100% |
+| `src/rss_reader/suggestions.py` | 31 | 6 | 0 | 100% |
+| `src/rss_reader/ui_theme.py` | 26 | 0 | 0 | 100% |
+| **Total** | **1390** | **362** | **0** | **100%** |
+
+Suíte completa: **209 testes passando**, exit code 0.
 
 ## Matriz de cobertura - 25/12/2026 (catálogo 260/26 temas e sidebar agrupada)
 
